@@ -293,7 +293,7 @@ The first command prints the latest entries of a Cahut's Logbook, the second tho
 ```
 
 ```text
-cahut 1.4.0 (commit 0c31132, 2026-11-17T10:10:28Z, go1.27.4 linux/amd64)
+cahut 1.4.1 (commit 7f4ac09, 2026-11-30T20:33:15Z, go1.27.4 linux/amd64)
 ```
 
 ## Update and diagnose
