@@ -12,8 +12,8 @@
 		"node": ">=24"
 	},
 	"dependencies": {
-		"lucide-preact": "1.75.0",
-		"preact": "11.2.0"
+		"lucide-preact": "1.89.0",
+		"preact": "11.3.0"
 	},
 	"devDependencies": {
 		"@preact/preset-vite": "2.10.6",
