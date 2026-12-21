@@ -8,9 +8,9 @@
 		"preview": "astro preview"
 	},
 	"dependencies": {
-		"@astrojs/starlight": "0.43.1",
+		"@astrojs/starlight": "0.43.3",
 		"@cahut/brand": "0.0.0",
-		"astro": "7.4.12",
+		"astro": "7.5.1",
 		"sharp": "0.35.6"
 	}
 }
