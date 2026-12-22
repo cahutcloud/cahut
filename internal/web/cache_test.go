@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"mime"
 	"net/http"
 	"os"
@@ -167,12 +168,15 @@ func TestSameVersionServedOtherwise(t *testing.T) {
 // that it had.
 func TestSameFileOfAnotherType(t *testing.T) {
 	f := setup(t)
+	// The types that Go learns stay until the process ends: each run of the
+	// test needs an extension that no other gave.
+	ext := fmt.Sprintf(".cahut-test-%d", time.Now().UnixNano())
 	f.call(t, "localhost", f.person(t, "localhost", "olivier"), "publish_window", `{"title": "Q3", "kind": "site", "declaration": {"scripts": false},
-		"files": [{"path": "index.html", "content": "<h1>Q3</h1>"}, {"path": "notes.cahut-test", "content": "<h1>Notes</h1>"}]}`)
+		"files": [{"path": "index.html", "content": "<h1>Q3</h1>"}, {"path": "notes`+ext+`", "content": "<h1>Notes</h1>"}]}`)
 	f.setAccess(t, "localhost", "q3", window.AccessPublic)
-	const path = "/olivier/q3/notes.cahut-test"
+	path := "/olivier/q3/notes" + ext
 	first, _ := f.fetch(t, "localhost", path, "", nil, nil)
-	if err := mime.AddExtensionType(".cahut-test", "text/x-cahut-test"); err != nil {
+	if err := mime.AddExtensionType(ext, "text/x-cahut-test"); err != nil {
 		t.Fatal(err)
 	}
 	resp, _ := f.fetch(t, "localhost", path, "", nil, revalidation(first))
