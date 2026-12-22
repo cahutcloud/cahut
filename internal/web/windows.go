@@ -15,6 +15,7 @@ import (
 	"cahut.cloud/internal/account"
 	"cahut.cloud/internal/address"
 	"cahut.cloud/internal/cahut"
+	"cahut.cloud/internal/mediatype"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/window"
 )
@@ -293,7 +294,8 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request, c *cahut.Cah
 	}
 	info, err := fs.Stat(files, p)
 	if err == nil && info.IsDir() {
-		if info, err = fs.Stat(files, path.Join(p, "index.html")); err != nil {
+		p = path.Join(p, "index.html")
+		if info, err = fs.Stat(files, p); err != nil {
 			http.NotFound(w, r)
 			return
 		}
@@ -315,18 +317,25 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request, c *cahut.Cah
 	// served, and its tag alone tells them.
 	h.Set("Cache-Control", "no-cache")
 	if err == nil {
-		h.Set("ETag", fileTag(win, info.ModTime(), policy))
+		// The type that get_window gives. Without one, the file server
+		// guesses it from what the file holds.
+		typ := mediatype.Of(p)
+		if typ != mediatype.Unknown {
+			h.Set("Content-Type", typ)
+		}
+		h.Set("ETag", fileTag(win, info.ModTime(), policy, typ))
 	}
 	http.StripPrefix(prefix, http.FileServer(undated{http.FS(files)})).ServeHTTP(w, r)
 }
 
 // fileTag returns the ETag of a file of the current version of the Window
-// win, modified at the given time and served with policy. Two versions never
-// share a tag. The time tells apart two versions of the same number, which a
-// server restored from a backup may publish, and the policy a file that a new
-// release of Cahut serves otherwise.
-func fileTag(win window.Served, modified time.Time, policy string) string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\n%d\n%d\n%s", win.UID, win.Version, modified.UnixNano(), policy))
+// win, modified at the given time and served with policy and as the media
+// type typ. Two versions never share a tag. The time tells apart two versions
+// of the same number, which a server restored from a backup may publish, and
+// the policy and the type a file that a new release of Cahut serves
+// otherwise.
+func fileTag(win window.Served, modified time.Time, policy, typ string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\n%d\n%d\n%s\n%s", win.UID, win.Version, modified.UnixNano(), policy, typ))
 	return `"` + hex.EncodeToString(sum[:16]) + `"`
 }
 

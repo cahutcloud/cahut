@@ -5,12 +5,13 @@ import (
 	"bytes"
 	"cmp"
 	"io"
-	"mime"
 	"path"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"cahut.cloud/internal/mediatype"
 )
 
 // ReadZip reads a skill from a zip, with its SKILL.md at the root or in a
@@ -73,7 +74,7 @@ func ReadZip(data []byte) (text string, files []File, err error) {
 			text, found = strings.TrimPrefix(string(content), byteOrderMark), true
 			continue
 		}
-		files = append(files, File{Path: rel, Type: TypeOf(rel), Content: content})
+		files = append(files, File{Path: rel, Type: mediatype.Of(rel), Content: content})
 	}
 	if !found {
 		return "", nil, errZipInvalid(ZipProblem{Problem: "has no SKILL.md at its root or in a single folder"})
@@ -176,18 +177,4 @@ func WriteZip(name, text string, files []File) ([]byte, error) {
 		return nil, err
 	}
 	return b.Bytes(), nil
-}
-
-// TypeOf returns the media type of a file of a skill, from its extension.
-func TypeOf(p string) string {
-	switch strings.ToLower(path.Ext(p)) {
-	case ".md", ".markdown":
-		return "text/markdown; charset=utf-8"
-	case ".txt":
-		return "text/plain; charset=utf-8"
-	}
-	if t := mime.TypeByExtension(path.Ext(p)); t != "" {
-		return t
-	}
-	return "application/octet-stream"
 }

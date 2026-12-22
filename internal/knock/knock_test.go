@@ -357,6 +357,82 @@ func TestApprovalThatFails(t *testing.T) {
 	}
 }
 
+// TestApprovalOfAnUpdateThatEdits has an AI knock to let anyone delete rows
+// of a public Window, with an edit of its page, while another version is
+// published: the approval edits the version that readers then see, or fails
+// when it no longer holds the text to find.
+func TestApprovalOfAnUpdateThatEdits(t *testing.T) {
+	f := setup(t)
+	declaration := func(queries string) string {
+		return `{"scripts": true, "data": {"migrations": ["CREATE TABLE votes (id INTEGER PRIMARY KEY, reader TEXT)"],
+			"queries": {"vote": {"sql": "INSERT INTO votes (reader) VALUES (:reader)", "who": "anyone"}` + queries + `}}}`
+	}
+	out, err := f.invoke(t, f.olivier, "publish_window", `{"title": "Poll", "kind": "site", "declaration": `+declaration("")+`,
+		"files": [{"path": "index.html", "content": "<h1>Poll</h1><p>Vote</p>"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := out.(window.Window).URL
+	if _, err := f.invoke(t, f.olivier, "set_window_access", `{"window": "`+url+`", "access": "public"}`); err != nil {
+		t.Fatal(err)
+	}
+	// knocks has the AI knock for edit and for a query called name, by which
+	// anyone deletes their votes. It returns the id of the Knock.
+	knocks := func(name, edit string) int64 {
+		t.Helper()
+		_, err := f.invoke(t, f.ai, "update_window", `{"window": "`+url+`", "edits": [`+edit+`],
+			"declaration": `+declaration(`, "`+name+`": {"sql": "DELETE FROM votes WHERE reader = :reader", "who": "anyone"}`)+`}`)
+		return knocked(t, err).ID
+	}
+	// publish publishes a version whose page is page.
+	publish := func(page string) {
+		t.Helper()
+		if _, err := f.invoke(t, f.olivier, "update_window", `{"window": "`+url+`", "files": [{"path": "index.html", "content": "`+page+`"}]}`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	index := func() (version int, content string) {
+		t.Helper()
+		out, err := f.invoke(t, f.olivier, "get_window", `{"window": "`+url+`", "paths": ["index.html"]}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := out.(window.Detail)
+		return d.Version, d.Files[0].Content
+	}
+
+	id := knocks("forget", `{"path": "index.html", "find": "<p>Vote</p>", "replace": "<p>Vote, or take your vote back</p>"}`)
+	publish("<h1>Poll of the team</h1><p>Vote</p>")
+	out, err = f.answer(t, f.olivier, "approve_knock", id)
+	if err != nil {
+		t.Fatalf("approve_knock: %v", err)
+	}
+	if a := out.(knock.Answer); a.Knock.State != knock.Done {
+		t.Errorf("approve_knock = %+v", a)
+	}
+	const edited = "<h1>Poll of the team</h1><p>Vote, or take your vote back</p>"
+	if version, got := index(); version != 3 || got != edited {
+		t.Errorf("approved, version %d is %q, want version 3, %q", version, got, edited)
+	}
+
+	id = knocks("erase", `{"path": "index.html", "find": "<p>Vote, or", "replace": "<p>Vote and"}`)
+	publish("<h1>The poll is over</h1>")
+	out, err = f.answer(t, f.olivier, "approve_knock", id)
+	if err != nil {
+		t.Fatalf("approve_knock: %v", err)
+	}
+	const why = `edit 1: "index.html" does not hold the text to find`
+	if a := out.(knock.Answer); a.Knock.State != knock.Failed || !strings.Contains(a.Knock.Error, why) || a.Output != nil {
+		t.Errorf("approve_knock = %+v, want a Knock that failed for %q", a, why)
+	}
+	if got := f.get(t, f.ai, id); got.State != knock.Failed || !strings.Contains(got.Error, why) {
+		t.Errorf("the AI reads %+v", got)
+	}
+	if version, got := index(); version != 4 || got != "<h1>The poll is over</h1>" {
+		t.Errorf("after a Knock that failed, version %d is %q", version, got)
+	}
+}
+
 // TestApprovalChecksTheReachOfTheAI connects an AI to one Room, has it
 // knock, then takes the Room away: the approval runs with the reach the AI
 // has then.

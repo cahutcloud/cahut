@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"cahut.cloud/internal/mediatype"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/settings"
 	"cahut.cloud/internal/store"
@@ -682,7 +683,7 @@ func decodeFiles(in []FileInput) ([]File, error) {
 		if len(content) > MaxFile {
 			return nil, errTooLarge
 		}
-		files = append(files, File{Path: f.Path, Type: TypeOf(f.Path), Content: content})
+		files = append(files, File{Path: f.Path, Type: mediatype.Of(f.Path), Content: content})
 	}
 	return files, nil
 }
@@ -804,7 +805,7 @@ func get(ctx context.Context, c *operation.Call, in GetInput) (Skill, error) {
 // textual reports whether the file f reads as text: its bytes are UTF-8,
 // without a NUL byte, and its type is not that of an image, but SVG, of a
 // sound, a video or a font. Its bytes decide, since the media types that
-// each server knows differ: .yaml and .py have none on some.
+// each server knows differ: .py and .sql have none on some.
 func textual(f File) bool {
 	if !utf8.Valid(f.Content) || bytes.IndexByte(f.Content, 0) >= 0 {
 		return false

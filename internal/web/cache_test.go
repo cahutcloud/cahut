@@ -1,6 +1,7 @@
 package web
 
 import (
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -158,6 +159,25 @@ func TestSameVersionServedOtherwise(t *testing.T) {
 				t.Errorf("GET %s = %d %q with the policy %q, want %q with %q", path, resp.StatusCode, body, csp, tt.body, tt.policy)
 			}
 		})
+	}
+}
+
+// A release of Cahut, or the files of the server, may give another type to
+// a file that has not changed: a 304 would leave the reader with the type
+// that it had.
+func TestSameFileOfAnotherType(t *testing.T) {
+	f := setup(t)
+	f.call(t, "localhost", f.person(t, "localhost", "olivier"), "publish_window", `{"title": "Q3", "kind": "site", "declaration": {"scripts": false},
+		"files": [{"path": "index.html", "content": "<h1>Q3</h1>"}, {"path": "notes.cahut-test", "content": "<h1>Notes</h1>"}]}`)
+	f.setAccess(t, "localhost", "q3", window.AccessPublic)
+	const path = "/olivier/q3/notes.cahut-test"
+	first, _ := f.fetch(t, "localhost", path, "", nil, nil)
+	if err := mime.AddExtensionType(".cahut-test", "text/x-cahut-test"); err != nil {
+		t.Fatal(err)
+	}
+	resp, _ := f.fetch(t, "localhost", path, "", nil, revalidation(first))
+	if typ := resp.Header.Get("Content-Type"); resp.StatusCode != http.StatusOK || typ != "text/x-cahut-test; charset=utf-8" {
+		t.Errorf("GET %s, of another type = %d, a %q", path, resp.StatusCode, typ)
 	}
 }
 

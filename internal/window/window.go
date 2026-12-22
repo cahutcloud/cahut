@@ -588,11 +588,11 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 	if err := reindex(ctx, c.Tx, w.id); err != nil {
 		return Window{}, err
 	}
-	detail := fmt.Sprintf("version %d, %q, %d files, %d bytes; %s", w.Version, w.Title, w.FileCount, w.Size, w.Declaration)
+	detail := fmt.Sprintf("version %d, %q, %d files, %d bytes, %d written, %d edited, %d removed, %d kept; %s",
+		w.Version, w.Title, w.FileCount, w.Size, v.wrote, v.edited, v.removed, v.kept, w.Declaration)
 	if detail, err = skillsDetail(ctx, c, detail, in.Follows, v.copied); err != nil {
 		return Window{}, err
 	}
-	detail += fmt.Sprintf("; %d written, %d edited, %d removed, %d kept", v.wrote, v.edited, v.removed, v.kept)
 	c.Log(w.Room+"/"+w.Name, detail)
 
 	// No version ever had this number, but a crash may have left its files.

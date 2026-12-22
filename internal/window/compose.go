@@ -7,6 +7,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
+	"cahut.cloud/internal/mediatype"
 	"cahut.cloud/internal/operation"
 )
 
@@ -99,7 +100,7 @@ func (s *Service) compose(id int64, version int, files []File, edits []Edit, rem
 			return composed{}, operation.Invalidf("edit %d: the edits of this call search more than %d MiB in all: give %q whole in files", i+1, MaxSearched>>20, e.Path)
 		}
 		if f.kept {
-			text := isText(mediaType(f.path))
+			text := mediatype.IsText(mediatype.Of(f.path))
 			if text {
 				if f.data, err = root.ReadFile(f.path); err != nil {
 					return composed{}, err

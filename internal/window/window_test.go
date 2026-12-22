@@ -191,12 +191,33 @@ func TestGetWindowPaths(t *testing.T) {
 	}
 }
 
+// TestTextFilesOnEveryServer reads and edits text files whose type Go does
+// not know, and some servers neither.
+func TestTextFilesOnEveryServer(t *testing.T) {
+	f := setup(t)
+	files := map[string]string{"index.html": composePage, "app.ts": "let q = 3", "config.yaml": "q: 3", "notes.md": "# Q3"}
+	publishFiles(t, f, files)
+	f.updated(t, `{"window": "olivier/q3", "edits": [{"path": "app.ts", "find": "3", "replace": "4"},
+		{"path": "config.yaml", "find": "3", "replace": "4"}, {"path": "notes.md", "find": "3", "replace": "4"}]}`)
+	out, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/q3", "include_content": true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, file := range out.(Detail).Files {
+		got[file.Path] = file.Content
+	}
+	if want := map[string]string{"index.html": composePage, "app.ts": "let q = 4", "config.yaml": "q: 4", "notes.md": "# Q4"}; !maps.Equal(got, want) {
+		t.Errorf("contents = %q, want %q", got, want)
+	}
+}
+
 // TestGetWindowBoundsContents checks that a call returns MaxContent of
 // contents at most.
 func TestGetWindowBoundsContents(t *testing.T) {
 	f := setup(t)
 	half := strings.Repeat("x", MaxContent/2)
-	publishFiles(t, f, map[string]string{"index.html": composePage, "a.css": half, "b.css": half, "c.bin": half + half})
+	publishFiles(t, f, map[string]string{"index.html": composePage, "a.css": half, "b.css": half, "c.bin": half + half, "d.bin": half + half + "x"})
 	get := func(args string) error {
 		_, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/q3", `+args+`}`)
 		return err
@@ -207,6 +228,15 @@ func TestGetWindowBoundsContents(t *testing.T) {
 	} {
 		if err := get(args); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "name fewer files in paths") {
 			t.Errorf("%s of more than 4 MiB: err = %v, want ErrInvalid that asks for fewer files", name, err)
+		}
+	}
+	for name, args := range map[string]string{
+		"alone":        `"paths": ["d.bin"]`,
+		"among others": `"paths": ["index.html", "d.bin"]`,
+	} {
+		want := fmt.Sprintf(`"d.bin" alone holds %d bytes, more than the %d that a call returns`, MaxContent+1, MaxContent)
+		if err := get(args); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "fewer") {
+			t.Errorf("a file of more than 4 MiB, %s: err = %v, want %q", name, err, want)
 		}
 	}
 	for name, args := range map[string]string{
@@ -522,11 +552,11 @@ func TestUpdateAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rollback_window: %v", err)
 	}
-	if r := out.(Window); r.Version != 1 || r.Previous != 2 || r.FileCount != 2 || index() != "<h1>Q3</h1>" {
+	if r := out.(Window); r.Version != 1 || r.Previous != 2 || r.FileCount != 2 || r.Size != w.Size || index() != "<h1>Q3</h1>" {
 		t.Errorf("after a rollback: %+v, index.html = %q", r, index())
 	}
 	out, err = f.invoke(t, f.olivier, "rollback_window", `{"window": "`+w.URL+`"}`)
-	if err != nil || out.(Window).Version != 2 || index() != "v2" {
+	if err != nil || out.(Window).Version != 2 || out.(Window).Size != u.Size || index() != "v2" {
 		t.Errorf("after a second rollback: %+v, %v", out, err)
 	}
 
@@ -548,7 +578,8 @@ func TestUpdateAndRollback(t *testing.T) {
 	}
 	d := out.(Detail)
 	if len(d.Versions) != 2 || d.Versions[0].Number != 3 || !d.Versions[0].Current ||
-		d.Versions[1].Number != 1 || d.Versions[1].Current || d.Versions[1].FileCount != 2 || d.Versions[0].PublishedBy != "olivier" {
+		d.Versions[1].Number != 1 || d.Versions[1].Current || d.Versions[1].FileCount != 2 || d.Versions[1].Size != w.Size ||
+		d.Versions[0].Size != u.Size || d.Versions[0].PublishedBy != "olivier" {
 		t.Errorf("versions = %+v", d.Versions)
 	}
 
@@ -649,6 +680,37 @@ func TestUpdateKeepsTheDeclaration(t *testing.T) {
 	}
 }
 
+// TestUpdateWithoutADeclarationRunsNoMigration rolls the data of a Window
+// back to before the latest migration of its declaration: only an update
+// that gives a declaration runs that migration again.
+func TestUpdateWithoutADeclarationRunsNoMigration(t *testing.T) {
+	f := setup(t)
+	if _, err := f.invoke(t, f.olivier, "publish_window", petition("", "")); err != nil {
+		t.Fatal(err)
+	}
+	f.updated(t, updateOf(petition(`, "ALTER TABLE signatures ADD COLUMN city TEXT"`, "")))
+	if _, err := f.invoke(t, f.olivier, "rollback_window_data", `{"window": "olivier/save-the-river"}`); err != nil {
+		t.Fatal(err)
+	}
+	data := func() *DataInfo {
+		t.Helper()
+		out, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/save-the-river"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.(Detail).Data
+	}
+	before := data()
+	if before.Migrations != 1 {
+		t.Fatalf("the data rolled back holds %d migrations, want 1", before.Migrations)
+	}
+
+	f.updated(t, `{"window": "olivier/save-the-river", "edits": [{"path": "index.html", "find": "Sign", "replace": "Sign here"}]}`)
+	if after := data(); after.Migrations != 1 || len(after.Copies) != len(before.Copies) {
+		t.Errorf("after an update without a declaration: %d migrations and %d copies, want 1 and %d", after.Migrations, len(after.Copies), len(before.Copies))
+	}
+}
+
 // TestUpdateWithADeclarationAlone checks that a declaration replaces the
 // one of the current version whole, and that the files stay.
 func TestUpdateWithADeclarationAlone(t *testing.T) {
@@ -742,7 +804,7 @@ func TestUpdateLogsWhatItDid(t *testing.T) {
 		files[fmt.Sprintf("img/%d.png", i)] = composeImage
 	}
 	publishFiles(t, f, files)
-	f.updated(t, `{"window": "olivier/q3", "files": [{"path": "new.css", "content": "strong { color: teal }"}], "remove": ["old.css"],
+	u := f.updated(t, `{"window": "olivier/q3", "files": [{"path": "new.css", "content": "strong { color: teal }"}], "remove": ["old.css"],
 		"edits": [{"path": "index.html", "find": "<h1>Q3", "replace": "<h1>Fourth"}, {"path": "index.html", "find": "</h1>", "replace": " quarter</h1>"}]}`)
 	_, err := f.invoke(t, f.olivier, "update_window", `{"window": "olivier/q3", "edits": [{"path": "index.html", "find": "Third", "replace": "Fifth"}]}`)
 	if !errors.Is(err, operation.ErrInvalid) {
@@ -752,8 +814,10 @@ func TestUpdateLogsWhatItDid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e := entries[1]; !strings.HasPrefix(e.Detail, `version 2, "Q3", 9 files, `) || !strings.HasSuffix(e.Detail, "; 1 written, 1 edited, 1 removed, 7 kept") {
-		t.Errorf("the detail of the update = %q", e.Detail)
+	// The Logbook cuts a long detail: the counts come before the declaration.
+	want := fmt.Sprintf(`version 2, "Q3", 9 files, %d bytes, 1 written, 1 edited, 1 removed, 7 kept; `, u.Size)
+	if e := entries[1]; !strings.HasPrefix(e.Detail, want) {
+		t.Errorf("the detail of the update = %q, want it to start with %q", e.Detail, want)
 	}
 	for _, e := range entries {
 		for _, s := range []string{"teal", "Fourth", "quarter", "Third", "Fifth"} {

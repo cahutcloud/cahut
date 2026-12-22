@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"mime"
 	"os"
 	"path"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"cahut.cloud/internal/mediatype"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/skill"
 )
@@ -320,7 +320,7 @@ func listFiles(dir string) ([]FileInfo, error) {
 		if err != nil {
 			return err
 		}
-		files = append(files, FileInfo{Path: p, Size: info.Size(), Type: mediaType(p)})
+		files = append(files, FileInfo{Path: p, Size: info.Size(), Type: mediatype.Of(p)})
 		return nil
 	})
 	return files, err
@@ -345,13 +345,19 @@ func readContents(dir string, files []FileInfo, paths []string) error {
 	}
 	if len(paths) == 0 {
 		for p, f := range held {
-			if isText(f.Type) {
+			if mediatype.IsText(f.Type) {
 				asked[p] = f
 			}
 		}
 	}
 	var size int64
-	for _, f := range asked {
+	for _, f := range files {
+		if asked[f.Path] == nil {
+			continue
+		}
+		if f.Size > MaxContent {
+			return operation.Invalidf("%q alone holds %d bytes, more than the %d that a call returns: leave it out, and name the other files in paths", f.Path, f.Size, MaxContent)
+		}
 		size += f.Size
 	}
 	if size > MaxContent {
@@ -369,27 +375,11 @@ func readContents(dir string, files []FileInfo, paths []string) error {
 			return err
 		}
 		switch {
-		case isText(f.Type) && utf8.Valid(data):
+		case mediatype.IsText(f.Type) && utf8.Valid(data):
 			f.Content, f.Encoding = string(data), "utf-8"
 		case len(paths) > 0:
 			f.Content, f.Encoding = base64.StdEncoding.EncodeToString(data), "base64"
 		}
 	}
 	return nil
-}
-
-func mediaType(p string) string {
-	if t := mime.TypeByExtension(path.Ext(p)); t != "" {
-		return t
-	}
-	return "application/octet-stream"
-}
-
-func isText(mediaType string) bool {
-	t, _, _ := strings.Cut(mediaType, ";")
-	switch t {
-	case "application/json", "application/javascript", "application/xml", "image/svg+xml":
-		return true
-	}
-	return strings.HasPrefix(t, "text/")
 }
