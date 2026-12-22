@@ -151,11 +151,11 @@ func (r *Registry) RunApproved(ctx context.Context, c *Call, name string, actor 
 		out, failed = op.runJSON(ctx, run, input)
 	}
 	if failed != nil {
-		if _, err := c.Tx.ExecContext(ctx, "ROLLBACK TO knock"); err != nil {
-			return nil, nil, err
-		}
 		for _, f := range run.onFailure {
 			f()
+		}
+		if _, err := c.Tx.ExecContext(ctx, "ROLLBACK TO knock"); err != nil {
+			return nil, nil, err
 		}
 		out = nil
 	} else {

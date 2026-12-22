@@ -294,6 +294,25 @@ func TestLimitOfDisk(t *testing.T) {
 	l.refused(l.update(olivier, "olivier/notes", 120), fmt.Sprintf("its limit of %s", settings.Bytes(10)))
 }
 
+// TestLimitOfDiskCountsEachVersionWhole checks that the files that an
+// update keeps count in both versions, though the disk holds them once. See
+// docs/adr/0066-an-update-gives-what-changes.md.
+func TestLimitOfDiskCountsEachVersionWhole(t *testing.T) {
+	l := openLimits(t)
+	olivier := l.person("olivier", true)
+	l.set(settings.Limits{Disk: n(1000)})
+	l.ok(l.publish(olivier, "", "Report", 600), "publish 600 bytes")
+	note := map[string]any{"window": "olivier/report", "files": []map[string]string{{"path": "note.txt", "content": "x"}}}
+	_, err := l.invoke(olivier, "update_window", note)
+	l.refused(err, "keeps 600 bytes, and 601 bytes more")
+	l.set(settings.Limits{Disk: n(1201)})
+	_, err = l.invoke(olivier, "update_window", note)
+	l.ok(err, "update once the limit has room for both versions")
+	if a := l.about(olivier); a.Usage.Disk != 1201 {
+		t.Errorf("disk = %d, want 1201", a.Usage.Disk)
+	}
+}
+
 func TestBytes(t *testing.T) {
 	for n, want := range map[int64]string{0: "0 bytes", 999: "999 bytes", 1000: "1 kB", 1500: "1.5 kB", 5_000_000_000: "5 GB", 12_345_678: "12.3 MB"} {
 		if got := settings.Bytes(n); got != want {

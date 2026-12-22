@@ -4,8 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,8 +125,7 @@ func TestPublishAndGet(t *testing.T) {
 	if index.Path != "index.html" || index.Type != "text/html; charset=utf-8" || index.Content != "<h1>Q3</h1>" || index.Encoding != "utf-8" {
 		t.Errorf("index.html = %+v", index)
 	}
-	png, _ := base64.StdEncoding.DecodeString(logo.Content)
-	if logo.Path != "img/logo.png" || logo.Encoding != "base64" || len(png) != 8 {
+	if logo.Path != "img/logo.png" || logo.Size != 8 || logo.Type != "image/png" || logo.Content != "" {
 		t.Errorf("img/logo.png = %+v", logo)
 	}
 
@@ -134,6 +137,117 @@ func TestPublishAndGet(t *testing.T) {
 		entries[3].Outcome != logbook.OK || !strings.Contains(entries[3].Detail, "2 files") ||
 		entries[0].Operation != "get_window" || entries[0].Target != "olivier/revue-du-3e-trimestre" {
 		t.Errorf("logbook = %+v", entries[:4])
+	}
+}
+
+// TestGetWindowPaths checks that get_window gives the content of the files
+// that paths names, whatever they are, and with include_content that of the
+// text files.
+func TestGetWindowPaths(t *testing.T) {
+	f := setup(t)
+	latin := "<p>caf\xe9</p>"
+	publishFiles(t, f, map[string]string{"index.html": composePage, "css/a.css": composeStyle, "img/a.png": composeImage, "old.html": latin})
+	inBase64 := func(s string) string { return "base64 " + base64.StdEncoding.EncodeToString([]byte(s)) }
+	for name, tt := range map[string]struct {
+		args string
+		want map[string]string // the encoding and the content of each file that comes with it
+	}{
+		"nothing asked":       {``, nil},
+		"a style sheet":       {`, "paths": ["css/a.css"]`, map[string]string{"css/a.css": "utf-8 " + composeStyle}},
+		"an image":            {`, "paths": ["img/a.png"]`, map[string]string{"img/a.png": inBase64(composeImage)}},
+		"a page not in UTF-8": {`, "paths": ["old.html"]`, map[string]string{"old.html": inBase64(latin)}},
+		"two files, one twice": {`, "paths": ["index.html", "img/a.png", "index.html"]`,
+			map[string]string{"index.html": "utf-8 " + composePage, "img/a.png": inBase64(composeImage)}},
+		"the text files":                 {`, "include_content": true`, map[string]string{"index.html": "utf-8 " + composePage, "css/a.css": "utf-8 " + composeStyle}},
+		"paths win over include_content": {`, "include_content": true, "paths": ["img/a.png"]`, map[string]string{"img/a.png": inBase64(composeImage)}},
+	} {
+		out, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/q3"`+tt.args+`}`)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		var paths []string
+		got := map[string]string{}
+		for _, file := range out.(Detail).Files {
+			paths = append(paths, file.Path)
+			if file.Size == 0 || file.Type == "" {
+				t.Errorf("%s: %+v, want its size and its type", name, file)
+			}
+			if file.Content != "" || file.Encoding != "" {
+				got[file.Path] = file.Encoding + " " + file.Content
+			}
+		}
+		if !slices.Equal(paths, []string{"css/a.css", "img/a.png", "index.html", "old.html"}) {
+			t.Errorf("%s: files = %q, want them all", name, paths)
+		}
+		if !maps.Equal(got, tt.want) {
+			t.Errorf("%s: contents = %q, want %q", name, got, tt.want)
+		}
+	}
+
+	_, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/q3", "paths": ["index.html", "css/none.css"]}`)
+	if !errors.Is(err, operation.ErrNotFound) || !strings.Contains(err.Error(), `"css/none.css"`) {
+		t.Errorf("a path that the Window does not hold: err = %v, want ErrNotFound that names it", err)
+	}
+}
+
+// TestTextFilesOnEveryServer reads and edits text files whose type Go does
+// not know, and some servers neither.
+func TestTextFilesOnEveryServer(t *testing.T) {
+	f := setup(t)
+	files := map[string]string{"index.html": composePage, "app.ts": "let q = 3", "config.yaml": "q: 3", "notes.md": "# Q3"}
+	publishFiles(t, f, files)
+	f.updated(t, `{"window": "olivier/q3", "edits": [{"path": "app.ts", "find": "3", "replace": "4"},
+		{"path": "config.yaml", "find": "3", "replace": "4"}, {"path": "notes.md", "find": "3", "replace": "4"}]}`)
+	out, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/q3", "include_content": true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, file := range out.(Detail).Files {
+		got[file.Path] = file.Content
+	}
+	if want := map[string]string{"index.html": composePage, "app.ts": "let q = 4", "config.yaml": "q: 4", "notes.md": "# Q4"}; !maps.Equal(got, want) {
+		t.Errorf("contents = %q, want %q", got, want)
+	}
+}
+
+// TestGetWindowBoundsContents checks that a call returns MaxContent of
+// contents at most.
+func TestGetWindowBoundsContents(t *testing.T) {
+	f := setup(t)
+	half := strings.Repeat("x", MaxContent/2)
+	publishFiles(t, f, map[string]string{"index.html": composePage, "a.css": half, "b.css": half, "c.bin": half + half, "d.bin": half + half + "x"})
+	get := func(args string) error {
+		_, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/q3", `+args+`}`)
+		return err
+	}
+	for name, args := range map[string]string{
+		"paths":           `"paths": ["index.html", "a.css", "b.css"]`,
+		"include_content": `"include_content": true`,
+	} {
+		if err := get(args); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "name fewer files in paths") {
+			t.Errorf("%s of more than 4 MiB: err = %v, want ErrInvalid that asks for fewer files", name, err)
+		}
+	}
+	for name, args := range map[string]string{
+		"alone":        `"paths": ["d.bin"]`,
+		"among others": `"paths": ["index.html", "d.bin"]`,
+	} {
+		want := fmt.Sprintf(`"d.bin" alone holds %d bytes, more than the %d that a call returns`, MaxContent+1, MaxContent)
+		if err := get(args); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "fewer") {
+			t.Errorf("a file of more than 4 MiB, %s: err = %v, want %q", name, err, want)
+		}
+	}
+	for name, args := range map[string]string{
+		"two files that hold 4 MiB": `"paths": ["a.css", "b.css"]`,
+		"a file twice":              `"paths": ["a.css", "a.css", "a.css"]`,
+		"a file of 4 MiB":           `"paths": ["c.bin"]`,
+		"no content":                `"include_content": false`,
+	} {
+		if err := get(args); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -427,8 +541,9 @@ func TestUpdateAndRollback(t *testing.T) {
 	if _, err := f.invoke(t, f.olivier, "rollback_window", `{"window": "olivier/`+w.Name+`"}`); !errors.Is(err, operation.ErrInvalid) {
 		t.Errorf("rollback_window with a single version: err = %v, want ErrInvalid", err)
 	}
+	// The image of the deck, which the update does not name, stays.
 	u := update("v2")
-	if u.Version != 2 || u.Previous != 1 || u.FileCount != 1 || u.Size != 2 || u.URL != w.URL || u.Title != w.Title || index() != "v2" {
+	if u.Version != 2 || u.Previous != 1 || u.FileCount != 2 || u.Size != int64(len("v2"))+8 || u.URL != w.URL || u.Title != w.Title || index() != "v2" {
 		t.Errorf("after an update: %+v, index.html = %q", u, index())
 	}
 
@@ -437,11 +552,11 @@ func TestUpdateAndRollback(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rollback_window: %v", err)
 	}
-	if r := out.(Window); r.Version != 1 || r.Previous != 2 || r.FileCount != 2 || index() != "<h1>Q3</h1>" {
+	if r := out.(Window); r.Version != 1 || r.Previous != 2 || r.FileCount != 2 || r.Size != w.Size || index() != "<h1>Q3</h1>" {
 		t.Errorf("after a rollback: %+v, index.html = %q", r, index())
 	}
 	out, err = f.invoke(t, f.olivier, "rollback_window", `{"window": "`+w.URL+`"}`)
-	if err != nil || out.(Window).Version != 2 || index() != "v2" {
+	if err != nil || out.(Window).Version != 2 || out.(Window).Size != u.Size || index() != "v2" {
 		t.Errorf("after a second rollback: %+v, %v", out, err)
 	}
 
@@ -463,7 +578,8 @@ func TestUpdateAndRollback(t *testing.T) {
 	}
 	d := out.(Detail)
 	if len(d.Versions) != 2 || d.Versions[0].Number != 3 || !d.Versions[0].Current ||
-		d.Versions[1].Number != 1 || d.Versions[1].Current || d.Versions[1].FileCount != 2 || d.Versions[0].PublishedBy != "olivier" {
+		d.Versions[1].Number != 1 || d.Versions[1].Current || d.Versions[1].FileCount != 2 || d.Versions[1].Size != w.Size ||
+		d.Versions[0].Size != u.Size || d.Versions[0].PublishedBy != "olivier" {
 		t.Errorf("versions = %+v", d.Versions)
 	}
 
@@ -477,8 +593,8 @@ func TestUpdateAndRollback(t *testing.T) {
 	if _, err := f.invoke(t, f.camille, "update_window", `{"window": "`+w.URL+`", "declaration": {"scripts": false}, "files": [{"path": "index.html", "content": "x"}]}`); !errors.Is(err, operation.ErrNotFound) {
 		t.Errorf("update_window by another person: err = %v, want ErrNotFound", err)
 	}
-	if _, err := f.invoke(t, f.olivier, "update_window", `{"window": "`+w.URL+`", "declaration": {"scripts": false}, "files": [{"path": "page.html", "content": "x"}]}`); !errors.Is(err, operation.ErrInvalid) {
-		t.Errorf("update_window without index.html: err = %v, want ErrInvalid", err)
+	if _, err := f.invoke(t, f.olivier, "update_window", `{"window": "`+w.URL+`", "files": [{"path": "page.html", "content": "x"}], "remove": ["index.html"]}`); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "index.html is missing") {
+		t.Errorf("update_window that removes index.html: err = %v, want ErrInvalid", err)
 	}
 	if index() != "v4" {
 		t.Errorf("index.html = %q after a refused update", index())
@@ -513,6 +629,202 @@ func TestUpdateRemovesFilesWhenItFails(t *testing.T) {
 	}
 	if _, err := os.Stat(f.s.Dir(id, 2)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the files of the failed version stay: %v", err)
+	}
+	// The image, which the failed version shared, stays in the current one.
+	if on := onDisk(t, f.s, id, 1); len(on) != 2 || on["index.html"] != "<h1>Q3</h1>" || len(on["img/logo.png"]) != 8 {
+		t.Errorf("the current version holds %q", on)
+	}
+}
+
+// updated calls update_window as olivier's AI with args, which names the
+// Window.
+func (f *fixture) updated(t *testing.T, args string) Window {
+	t.Helper()
+	out, err := f.invoke(t, f.olivier, "update_window", args)
+	if err != nil {
+		t.Fatalf("update_window %s: %v", args, err)
+	}
+	return out.(Window)
+}
+
+// TestUpdateKeepsTheDeclaration checks that an update without a declaration
+// keeps the one of the current version, with its data: no migration runs,
+// and nothing knocks, though the Window is public and anyone deletes rows
+// in it already.
+func TestUpdateKeepsTheDeclaration(t *testing.T) {
+	f := setup(t)
+	forget := `, "forget": {"sql": "DELETE FROM signatures WHERE reader = :reader", "who": "anyone"}`
+	out, err := f.invoke(t, f.olivier, "publish_window", petition(`, "INSERT INTO signatures (name, email) VALUES ('Ana', 'ana@example.com')"`, forget))
+	if err != nil {
+		t.Fatal(err)
+	}
+	declared := out.(Window).Declaration
+	if _, err := f.invoke(t, person(f.olivier), "set_window_access", `{"window": "olivier/save-the-river", "access": "public"}`); err != nil {
+		t.Fatal(err)
+	}
+
+	u := f.updated(t, `{"window": "olivier/save-the-river", "files": [{"path": "index.html", "content": "<h1>Sign here</h1>"}]}`)
+	if u.Version != 2 || !reflect.DeepEqual(u.Declaration, declared) {
+		t.Errorf("after an update without a declaration: version %d, %+v, want %+v", u.Version, u.Declaration, declared)
+	}
+	out, err = f.invoke(t, f.olivier, "get_window", `{"window": "olivier/save-the-river"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := out.(Detail)
+	if !reflect.DeepEqual(d.Declaration, declared) {
+		t.Errorf("the store keeps %+v, want %+v", d.Declaration, declared)
+	}
+	if d.Data == nil || d.Data.Migrations != 2 || d.Data.Tables[0].Rows != 1 || len(d.Data.Copies) != 0 {
+		t.Errorf("data after an update without a declaration = %+v", d.Data)
+	}
+}
+
+// TestUpdateWithoutADeclarationRunsNoMigration rolls the data of a Window
+// back to before the latest migration of its declaration: only an update
+// that gives a declaration runs that migration again.
+func TestUpdateWithoutADeclarationRunsNoMigration(t *testing.T) {
+	f := setup(t)
+	if _, err := f.invoke(t, f.olivier, "publish_window", petition("", "")); err != nil {
+		t.Fatal(err)
+	}
+	f.updated(t, updateOf(petition(`, "ALTER TABLE signatures ADD COLUMN city TEXT"`, "")))
+	if _, err := f.invoke(t, f.olivier, "rollback_window_data", `{"window": "olivier/save-the-river"}`); err != nil {
+		t.Fatal(err)
+	}
+	data := func() *DataInfo {
+		t.Helper()
+		out, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/save-the-river"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.(Detail).Data
+	}
+	before := data()
+	if before.Migrations != 1 {
+		t.Fatalf("the data rolled back holds %d migrations, want 1", before.Migrations)
+	}
+
+	f.updated(t, `{"window": "olivier/save-the-river", "edits": [{"path": "index.html", "find": "Sign", "replace": "Sign here"}]}`)
+	if after := data(); after.Migrations != 1 || len(after.Copies) != len(before.Copies) {
+		t.Errorf("after an update without a declaration: %d migrations and %d copies, want 1 and %d", after.Migrations, len(after.Copies), len(before.Copies))
+	}
+}
+
+// TestUpdateWithADeclarationAlone checks that a declaration replaces the
+// one of the current version whole, and that the files stay.
+func TestUpdateWithADeclarationAlone(t *testing.T) {
+	f := setup(t)
+	before := map[string]string{"index.html": composePage, "img/a.png": composeImage}
+	id := publishFiles(t, f, before)
+	u := f.updated(t, `{"window": "olivier/q3", "declaration": {"scripts": true, "origins": ["https://cdn.jsdelivr.net"], "data": {
+		"migrations": ["CREATE TABLE votes (choice TEXT)"], "readable": {"votes": ["choice"]}}}}`)
+	if u.Version != 2 || u.FileCount != 2 || !u.Declaration.Scripts || len(u.Declaration.Origins) != 1 || !f.s.hasData(id) {
+		t.Errorf("after a declaration alone: %+v, declaration %+v", u, u.Declaration)
+	}
+	if on := onDisk(t, f.s, id, 2); !maps.Equal(on, before) {
+		t.Errorf("version 2 holds %q, want the files of version 1", on)
+	}
+	u = f.updated(t, `{"window": "olivier/q3", "declaration": {"scripts": false}}`)
+	if u.Declaration.Scripts || u.Declaration.Origins != nil || u.Declaration.Data != nil {
+		t.Errorf("after a second declaration: %+v, want nothing of the first", u.Declaration)
+	}
+}
+
+func TestUpdateWithNothingToChange(t *testing.T) {
+	f := setup(t)
+	publishFiles(t, f, map[string]string{"index.html": composePage})
+	const want = "give files, edits, remove or a declaration; retitle_window changes a title, a description or tags"
+	for name, args := range map[string]string{
+		"a title alone": `{"window": "olivier/q3", "title": "Q4", "description": "The figures."}`,
+		"empty lists":   `{"window": "olivier/q3", "files": [], "edits": [], "remove": []}`,
+	} {
+		_, err := f.invoke(t, f.olivier, "update_window", args)
+		if !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: err = %v, want ErrInvalid with %q", name, err, want)
+		}
+	}
+	out, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/q3"}`)
+	if err != nil || out.(Detail).Version != 1 || out.(Detail).Title != "Q3" {
+		t.Errorf("after the refusals: %+v, %v", out, err)
+	}
+}
+
+// TestUpdateAfterRollback checks that the next version starts from the one
+// that a rollback put back, not from the latest.
+func TestUpdateAfterRollback(t *testing.T) {
+	f := setup(t)
+	before := map[string]string{"index.html": composePage, "a.css": "p {}"}
+	id := publishFiles(t, f, before)
+	f.updated(t, `{"window": "olivier/q3", "files": [{"path": "b.css", "content": "h1 {}"}], "remove": ["a.css"],
+		"edits": [{"path": "index.html", "find": "<h1>Q3", "replace": "<h1>Q4"}]}`)
+	if _, err := f.invoke(t, f.olivier, "rollback_window", `{"window": "olivier/q3"}`); err != nil {
+		t.Fatal(err)
+	}
+	u := f.updated(t, `{"window": "olivier/q3", "files": [{"path": "c.css", "content": "h2 {}"}]}`)
+	want := maps.Clone(before)
+	want["c.css"] = "h2 {}"
+	if on := onDisk(t, f.s, id, 3); u.Version != 3 || u.Previous != 1 || !maps.Equal(on, want) {
+		t.Errorf("version %d, after %d, holds %q, want %q", u.Version, u.Previous, on, want)
+	}
+	// The version rolled back is gone, and rollback_window goes back to the
+	// first.
+	if _, err := os.Stat(f.s.Dir(id, 2)); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the files of version 2 stay: %v", err)
+	}
+	if on := onDisk(t, f.s, id, 1); !maps.Equal(on, before) {
+		t.Errorf("version 1 became %q", on)
+	}
+}
+
+// TestUpdateOfAWindowWithoutDeclaration checks that a version published
+// before declarations, which has none to keep, asks for one.
+func TestUpdateOfAWindowWithoutDeclaration(t *testing.T) {
+	f := setup(t)
+	id := publishFiles(t, f, map[string]string{"index.html": composePage})
+	if _, err := f.db.Write.ExecContext(context.Background(), "UPDATE window_versions SET declaration = NULL WHERE window_id = ?", id); err != nil {
+		t.Fatal(err)
+	}
+	const files = `"files": [{"path": "index.html", "content": "v2"}]`
+	_, err := f.invoke(t, f.olivier, "update_window", `{"window": "olivier/q3", `+files+`}`)
+	if !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "declaration is missing") {
+		t.Errorf("err = %v, want ErrInvalid that asks for a declaration", err)
+	}
+	if u := f.updated(t, `{"window": "olivier/q3", "declaration": {"scripts": true}, `+files+`}`); u.Version != 2 || !u.Declaration.Scripts {
+		t.Errorf("with a declaration: %+v", u)
+	}
+}
+
+// TestUpdateLogsWhatItDid checks that the Logbook says how many files an
+// update wrote, edited, removed and kept, and nothing of what they hold.
+func TestUpdateLogsWhatItDid(t *testing.T) {
+	f := setup(t)
+	files := map[string]string{"index.html": composePage, "old.css": "p {}"}
+	for i := range 7 {
+		files[fmt.Sprintf("img/%d.png", i)] = composeImage
+	}
+	publishFiles(t, f, files)
+	u := f.updated(t, `{"window": "olivier/q3", "files": [{"path": "new.css", "content": "strong { color: teal }"}], "remove": ["old.css"],
+		"edits": [{"path": "index.html", "find": "<h1>Q3", "replace": "<h1>Fourth"}, {"path": "index.html", "find": "</h1>", "replace": " quarter</h1>"}]}`)
+	_, err := f.invoke(t, f.olivier, "update_window", `{"window": "olivier/q3", "edits": [{"path": "index.html", "find": "Third", "replace": "Fifth"}]}`)
+	if !errors.Is(err, operation.ErrInvalid) {
+		t.Fatalf("an edit of a text that the page does not hold: %v", err)
+	}
+	entries, err := logbook.List(context.Background(), f.db.Read, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The Logbook cuts a long detail: the counts come before the declaration.
+	want := fmt.Sprintf(`version 2, "Q3", 9 files, %d bytes, 1 written, 1 edited, 1 removed, 7 kept; `, u.Size)
+	if e := entries[1]; !strings.HasPrefix(e.Detail, want) {
+		t.Errorf("the detail of the update = %q, want it to start with %q", e.Detail, want)
+	}
+	for _, e := range entries {
+		for _, s := range []string{"teal", "Fourth", "quarter", "Third", "Fifth"} {
+			if strings.Contains(e.Target+e.Detail+e.Error, s) {
+				t.Errorf("the Logbook keeps %q: %+v", s, e)
+			}
+		}
 	}
 }
 
@@ -587,6 +899,24 @@ func TestFullDiskRefusesPublications(t *testing.T) {
 	free = MinFreeSpace
 	if _, err := f.invoke(t, f.olivier, "publish_window", strings.Replace(deck, "Revue", "Autre revue", 1)); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "almost full") {
 		t.Errorf("publish on a full disk: err = %v", err)
+	}
+}
+
+// TestUpdateNeedsSpaceForWhatItWrites checks that the files that stay,
+// which the new version shares with the one before, ask for no space.
+func TestUpdateNeedsSpaceForWhatItWrites(t *testing.T) {
+	f := setup(t)
+	publishFiles(t, f, map[string]string{"index.html": composePage, "img/a.png": strings.Repeat("x", 2<<10)})
+	defer func(old func(string) (uint64, error)) { freeSpace = old }(freeSpace)
+	freeSpace = func(string) (uint64, error) { return MinFreeSpace + 1<<10, nil }
+	f.updated(t, `{"window": "olivier/q3", "edits": [{"path": "index.html", "find": "<h1>Q3", "replace": "<h1>Q4"}]}`)
+	for name, args := range map[string]string{
+		"a file":  `"files": [{"path": "b.txt", "content": "` + strings.Repeat("x", 2<<10) + `"}]`,
+		"an edit": `"edits": [{"path": "index.html", "find": "<h1>Q4", "replace": "` + strings.Repeat("x", 2<<10) + `"}]`,
+	} {
+		if _, err := f.invoke(t, f.olivier, "update_window", `{"window": "olivier/q3", `+args+`}`); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "almost full") {
+			t.Errorf("%s larger than the space left: err = %v", name, err)
+		}
 	}
 }
 

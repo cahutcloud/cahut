@@ -529,6 +529,16 @@ export interface DomainList {
   cahuts: Info[];
 }
 
+export interface Edit {
+  path: string;
+  /** exact text, which the file holds once */
+  find: string;
+  /** the text that takes its place; without it, the text goes */
+  replace?: string;
+  /** change every occurrence */
+  all?: boolean;
+}
+
 export interface EmailChange {
   email: string;
   /** when the link sent to it stops working */
@@ -1940,10 +1950,14 @@ export interface UpdateInput {
   title?: string;
   /** a new description, a sentence or two of plain text; empty to remove it, and it stays when absent */
   description?: string;
-  /** every file of the new version, as for publish_window; files left out are not in it */
-  files: File[];
-  /** what the pages do: Cahut lets them load and call the origins listed here, and nothing else */
-  declaration: Declaration;
+  /** files to add or replace, as for publish_window; the others stay */
+  files?: File[];
+  /** changes to the text of files that stay, in order */
+  edits?: Edit[];
+  /** paths of files to take away */
+  remove?: string[];
+  /** what the pages do, given whole; it stays when absent */
+  declaration?: Declaration;
   /** the skills of this Cahut that the Window follows, as for publish_window */
   follows?: string[];
 }
@@ -2132,8 +2146,10 @@ export interface WindowFileInfo {
 export interface WindowGetInput {
   /** the Window's id or address, or its Room and its name as room/name */
   window: string;
-  /** also return the content of each file */
+  /** also return the content of its text files */
   include_content?: boolean;
+  /** return the content of these files only */
+  paths?: string[];
 }
 
 export interface WindowList {
@@ -2401,7 +2417,7 @@ export interface CahutOperations {
   trash_window: { input: RefInput; output: Window };
   /** Change the title of a Room of this Cahut, its description, or both. Its name, and so its address, stays. Give the old title and description again to undo it. */
   update_room: { input: UpdateRoomInput; output: RoomDetail };
-  /** Publish a new version of a Window of this Cahut: give all its files again, as for publish_window. Its address stays. Its current version becomes the previous one, which rollback_window goes back to; the version before that is deleted. Its database stays and runs the new migrations. Cahut calls no other system. */
+  /** Publish a new version of a Window of this Cahut: give only what changes, every other file stays. Its address stays. Its current version becomes the previous one, which rollback_window goes back to; the version before that is deleted. Its database stays and runs the new migrations. Cahut calls no other system. */
   update_window: { input: UpdateInput; output: Window };
   /** Withdraw a Window of this Cahut that a report names, or a public Window, with a reason for the members of its Room. It keeps everything, and serves nothing to its readers until reinstate_window: its addresses and its share links say that it was withdrawn. It decides the reports that wait about it. Withdrawing a withdrawn Window changes its reason. For the moderators of this Cahut. */
   withdraw_window: { input: WithdrawInput; output: Moderated };

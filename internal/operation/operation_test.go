@@ -162,6 +162,84 @@ func TestFailedChangeIsRolledBackAndLogged(t *testing.T) {
 	}
 }
 
+// TestOnFailureRunsBeforeAnotherCallBegins has a second call wait for the
+// write connection while a first one ends without a change. The files that
+// the first one wrote bear a name that the second one may take in its turn:
+// they must be gone before its transaction begins.
+func TestOnFailureRunsBeforeAnotherCallBegins(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		actor Actor
+		// end ends the first call, whose context cancel cancels.
+		end func(ctx context.Context, c *Call, cancel func()) error
+	}{
+		{"it fails", admin, func(context.Context, *Call, func()) error { return Invalidf("bad name") }},
+		{"it knocks", ai, func(_ context.Context, c *Call, _ func()) error {
+			c.Knock()
+			return nil
+		}},
+		{"its caller leaves", admin, func(ctx context.Context, _ *Call, cancel func()) error {
+			cancel()
+			return ctx.Err()
+		}},
+		{"its commit fails", admin, func(ctx context.Context, c *Call, _ func()) error {
+			// A member that does not exist, which SQLite refuses only when
+			// the transaction commits.
+			if _, err := c.Tx.ExecContext(ctx, `PRAGMA defer_foreign_keys = ON;
+				INSERT INTO room_members (room_id, user_id, role) VALUES (99, 99, 'member')`); err != nil {
+				t.Errorf("the call failed before its commit: %v", err)
+			}
+			return nil
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r, _ := knockingRegistry(t)
+			began := make(chan struct{})
+			second := &Op[struct{}, int]{Name: "second", Run: func(context.Context, *Call, struct{}) (int, error) {
+				close(began)
+				return 0, nil
+			}}
+			Register(r, second)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			done := make(chan error, 1)
+			callSecond := func() {
+				_, err := Do(context.Background(), r, second, admin, struct{}{})
+				done <- err
+			}
+			ran := false
+			first := &Op[struct{}, int]{Name: "first", KnocksWhen: "the test says so"}
+			first.Run = func(ctx context.Context, c *Call, _ struct{}) (int, error) {
+				c.OnFailure(func() {
+					ran = true
+					select {
+					case <-began:
+						t.Error("the second call began before OnFailure ran")
+					case <-time.After(200 * time.Millisecond):
+					}
+				})
+				waiting := r.db.Write.Stats().WaitCount
+				go callSecond()
+				for r.db.Write.Stats().WaitCount == waiting {
+					time.Sleep(time.Millisecond)
+				}
+				return 0, tt.end(ctx, c, cancel)
+			}
+			Register(r, first)
+
+			if _, err := Do(ctx, r, first, tt.actor, struct{}{}); err == nil {
+				t.Error("the first call succeeded")
+			}
+			if err := <-done; err != nil {
+				t.Errorf("the second call: %v", err)
+			}
+			if !ran {
+				t.Error("OnFailure did not run")
+			}
+		})
+	}
+}
+
 func TestReadsAreLoggedForAIsOnly(t *testing.T) {
 	r, db := testRegistry(t)
 	Register(r, countRooms)

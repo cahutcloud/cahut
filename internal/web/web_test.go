@@ -265,6 +265,47 @@ func TestPublishOverMCP(t *testing.T) {
 	}
 }
 
+// TestTypesOfTheFilesOfAWindow checks that readers get the types that Cahut
+// gives, whatever the server knows and the files hold: a browser runs none
+// of these texts, which start as a page does.
+func TestTypesOfTheFilesOfAWindow(t *testing.T) {
+	f := setup(t)
+	const page = "<!DOCTYPE html><script>alert(1)</script>"
+	types := map[string]string{
+		"index.html":       "text/html; charset=utf-8",
+		"docs/index.html":  "text/html; charset=utf-8",
+		"app.js":           "text/javascript; charset=utf-8",
+		"app.ts":           "text/plain; charset=utf-8",
+		"app.js.map":       "application/json",
+		"config.yaml":      "text/plain; charset=utf-8",
+		"data.csv":         "text/csv; charset=utf-8",
+		"notes.md":         "text/markdown; charset=utf-8",
+		"site.webmanifest": "application/manifest+json",
+	}
+	in := window.PublishInput{Title: "Q3", Kind: window.Site, Declaration: &window.Declaration{Scripts: true}}
+	for p := range types {
+		in.Files = append(in.Files, window.File{Path: p, Content: page})
+	}
+	args, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.call(t, "localhost", f.person(t, "localhost", "olivier"), "publish_window", string(args))
+	f.setAccess(t, "localhost", "q3", window.AccessPublic)
+	for p, want := range types {
+		resp, body := f.get(t, "localhost", http.MethodGet, "/olivier/q3/"+strings.TrimSuffix(p, "index.html"))
+		if resp.StatusCode != http.StatusOK || body != page || resp.Header.Get("Content-Type") != want {
+			t.Errorf("GET %s = %d %q, a %q, want %q", p, resp.StatusCode, body, resp.Header.Get("Content-Type"), want)
+		}
+		if resp.Header.Get("X-Content-Type-Options") != "nosniff" || !strings.HasPrefix(resp.Header.Get("Content-Security-Policy"), "sandbox ") {
+			t.Errorf("GET %s comes with %v, want nosniff and the sandbox", p, resp.Header)
+		}
+	}
+	if resp, _ := f.get(t, "localhost", http.MethodGet, "/olivier/q3/none.md"); resp.StatusCode != http.StatusNotFound || resp.Header.Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Errorf("GET none.md = %d, a %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+}
+
 func TestMCPNeedsAValidToken(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -817,6 +858,17 @@ func TestInstructionsPointToSkills(t *testing.T) {
 	if !strings.HasPrefix(second, "Cahut also keeps the user's own skills: when the user names one, read it with get_skill") ||
 		strings.Contains(without, "find_skills") || strings.Contains(without, "skills of the user's team") {
 		t.Errorf("the second paragraph of the instructions without skills: %.200q", second)
+	}
+}
+
+// TestInstructionsGiveOnlyWhatChanges checks that the instructions tell an
+// AI to give an update only what changes (ADR 66), within the 2,048
+// characters that claude.ai keeps, whether the Cahut has skills or not.
+func TestInstructionsGiveOnlyWhatChanges(t *testing.T) {
+	for _, skills := range []bool{false, true} {
+		if head := instructionsFor(skills)[:2048]; !strings.Contains(head, "give update_window only what changes") {
+			t.Errorf("with skills %v, the first 2,048 characters of the instructions do not say it: %q", skills, head[1800:])
+		}
 	}
 }
 

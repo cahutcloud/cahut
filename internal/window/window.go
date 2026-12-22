@@ -96,7 +96,7 @@ func (s *Service) Register(r *operation.Registry) {
 	operation.Register(r, &operation.Op[UpdateInput, Window]{
 		Name:  "update_window",
 		Title: "Update a Window",
-		Description: "Publish a new version of a Window of this Cahut: give all its files again, as for publish_window. " +
+		Description: "Publish a new version of a Window of this Cahut: give only what changes, every other file stays. " +
 			"Its address stays. Its current version becomes the previous one, which rollback_window goes back to; " +
 			"the version before that is deleted. Its database stays and runs the new migrations. Cahut calls no other system.",
 		Destructive: true,
@@ -465,21 +465,24 @@ func (s *Service) publish(ctx context.Context, c *operation.Call, in PublishInpu
 	}
 	c.Log(w.Room+"/"+w.Name, detail)
 
-	if err := writeFiles(s.Dir(id, w.Version), files); err != nil {
+	if err := s.writeVersion(id, w.Version, 0, files); err != nil {
 		return Window{}, err
 	}
 	return w, nil
 }
 
-// UpdateInput is the input of update_window.
+// UpdateInput is the input of update_window: what changes in the current
+// version of a Window. See docs/adr/0066-an-update-gives-what-changes.md.
 type UpdateInput struct {
 	Window string `json:"window" jsonschema:"the Window's id or address, or its Room and its name as room/name"`
 	Title  string `json:"title,omitempty" jsonschema:"a new title; the title stays when empty. The address does not change"`
 	// A pointer, so that an empty description removes it and an absent one
 	// keeps it.
 	Description *string      `json:"description,omitempty" jsonschema:"a new description, a sentence or two of plain text; empty to remove it, and it stays when absent"`
-	Files       []File       `json:"files" jsonschema:"every file of the new version, as for publish_window; files left out are not in it"`
-	Declaration *Declaration `json:"declaration" jsonschema:"what the pages do: Cahut lets them load and call the origins listed here, and nothing else"`
+	Files       []File       `json:"files,omitempty" jsonschema:"files to add or replace, as for publish_window; the others stay"`
+	Edits       []Edit       `json:"edits,omitempty" jsonschema:"changes to the text of files that stay, in order"`
+	Remove      []string     `json:"remove,omitempty" jsonschema:"paths of files to take away"`
+	Declaration *Declaration `json:"declaration,omitempty" jsonschema:"what the pages do, given whole; it stays when absent"`
 	Follows     []string     `json:"follows,omitempty" jsonschema:"the skills of this Cahut that the Window follows, as for publish_window"`
 }
 
@@ -490,6 +493,9 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 	}
 	if err := w.changeable(); err != nil {
 		return Window{}, err
+	}
+	if len(in.Files) == 0 && len(in.Edits) == 0 && len(in.Remove) == 0 && in.Declaration == nil {
+		return Window{}, operation.Invalidf("give files, edits, remove or a declaration; retitle_window changes a title, a description or tags")
 	}
 	if err := skill.Gate(ctx, c, in.Follows); err != nil {
 		return Window{}, err
@@ -504,18 +510,27 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 			return Window{}, err
 		}
 	}
-	files, size, copied, err := decode(in.Files, fromSkills(ctx, c))
+	// After a rollback, the current version is not the latest.
+	from := w.Version
+	v, err := s.compose(w.id, from, in.Files, in.Edits, in.Remove, fromSkills(ctx, c))
 	if err != nil {
 		return Window{}, err
 	}
-	if err := s.checkSpace(size); err != nil {
+	// Where the disk has no hard links, the copies of the files that stay
+	// take room too: MaxSize at most, which MinFreeSpace covers.
+	if err := s.checkSpace(v.written); err != nil {
 		return Window{}, err
 	}
+	// Without a declaration, that of the current version stays, and its
+	// database with it. A version published before declarations has none to
+	// keep, and check asks for one.
 	before := w.Declaration
-	if w.Declaration, err = in.Declaration.check(); err != nil {
-		return Window{}, err
+	if in.Declaration != nil || before == nil {
+		if w.Declaration, err = in.Declaration.check(); err != nil {
+			return Window{}, err
+		}
 	}
-	if data := w.Declaration.Data; data != nil {
+	if data := w.Declaration.Data; data != nil && in.Declaration != nil {
 		checked, err := s.checkData(ctx, w.id, data)
 		if err != nil {
 			return Window{}, err
@@ -547,13 +562,18 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 			return Window{}, err
 		}
 	}
-	if err := settings.CheckDisk(ctx, c, w.roomID, size-droppedSize); err != nil {
+	// The limits count each version whole, with the files that it shares.
+	if err := settings.CheckDisk(ctx, c, w.roomID, v.size-droppedSize); err != nil {
 		return Window{}, err
 	}
-	w.Previous, w.Version = w.Version, max(w.Version, w.Previous)+1
-	w.Size, w.FileCount, w.UpdatedAt = size, len(files), c.Now
+	w.Previous, w.Version = from, max(w.Version, w.Previous)+1
+	w.Size, w.FileCount, w.UpdatedAt = v.size, len(v.files), c.Now
 	now := store.FormatTime(c.Now)
-	if err := insertVersion(ctx, c, w.id, w.Window, textOf(pagesOf(files))); err != nil {
+	pages := pagesOf(v.files)
+	if err := readKept(s.Dir(w.id, from), pages); err != nil {
+		return Window{}, err
+	}
+	if err := insertVersion(ctx, c, w.id, w.Window, textOf(pages)); err != nil {
 		return Window{}, err
 	}
 	if _, err := c.Tx.ExecContext(ctx, "DELETE FROM window_versions WHERE window_id = ? AND number = ?", w.id, dropped); err != nil {
@@ -568,8 +588,9 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 	if err := reindex(ctx, c.Tx, w.id); err != nil {
 		return Window{}, err
 	}
-	detail := fmt.Sprintf("version %d, %q, %d files, %d bytes; %s", w.Version, w.Title, w.FileCount, w.Size, w.Declaration)
-	if detail, err = skillsDetail(ctx, c, detail, in.Follows, copied); err != nil {
+	detail := fmt.Sprintf("version %d, %q, %d files, %d bytes, %d written, %d edited, %d removed, %d kept; %s",
+		w.Version, w.Title, w.FileCount, w.Size, v.wrote, v.edited, v.removed, v.kept, w.Declaration)
+	if detail, err = skillsDetail(ctx, c, detail, in.Follows, v.copied); err != nil {
 		return Window{}, err
 	}
 	c.Log(w.Room+"/"+w.Name, detail)
@@ -580,7 +601,7 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 		return Window{}, err
 	}
 	c.OnFailure(func() { os.RemoveAll(dir) })
-	if err := writeFiles(dir, files); err != nil {
+	if err := s.writeVersion(w.id, w.Version, from, v.files); err != nil {
 		return Window{}, err
 	}
 	if dropped != 0 {
@@ -854,8 +875,9 @@ func (s *Service) Dir(id int64, version int) string {
 
 // GetInput is the input of get_window.
 type GetInput struct {
-	Window         string `json:"window" jsonschema:"the Window's id or address, or its Room and its name as room/name"`
-	IncludeContent bool   `json:"include_content,omitempty" jsonschema:"also return the content of each file"`
+	Window         string   `json:"window" jsonschema:"the Window's id or address, or its Room and its name as room/name"`
+	IncludeContent bool     `json:"include_content,omitempty" jsonschema:"also return the content of its text files"`
+	Paths          []string `json:"paths,omitempty" jsonschema:"return the content of these files only"`
 }
 
 // Detail is the output of get_window.
@@ -909,9 +931,15 @@ func (s *Service) get(ctx context.Context, c *operation.Call, in GetInput) (Deta
 	if err != nil {
 		return Detail{}, err
 	}
-	files, err := listFiles(s.Dir(w[0].id, w[0].Version), in.IncludeContent)
+	dir := s.Dir(w[0].id, w[0].Version)
+	files, err := listFiles(dir)
 	if err != nil {
 		return Detail{}, err
+	}
+	if in.IncludeContent || len(in.Paths) > 0 {
+		if err := readContents(dir, files, in.Paths); err != nil {
+			return Detail{}, err
+		}
 	}
 	links, standing, err := linksOf(ctx, c.Tx, w[0].id, c.Now)
 	if err != nil {

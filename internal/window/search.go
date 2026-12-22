@@ -51,6 +51,24 @@ func pagesOf(files []decoded) []decoded {
 	return pages
 }
 
+// readKept reads those of pages that an update keeps, whose contents compose
+// leaves in dir, the folder of the version before.
+func readKept(dir string, pages []decoded) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for i, p := range pages {
+		if p.kept {
+			if pages[i].data, err = root.ReadFile(p.path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // textOf returns the text of the HTML pages pages: that of index.html
 // first, then of the others in the order of their paths, without markup,
 // scripts and styles, with the text that stands for images, its spaces
@@ -266,7 +284,7 @@ func readPages(dir string) ([]decoded, error) {
 		if err != nil {
 			return err
 		}
-		pages = append(pages, decoded{p, data})
+		pages = append(pages, decoded{path: p, size: int64(len(data)), data: data})
 		return nil
 	})
 	return pages, err

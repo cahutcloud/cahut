@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"strings"
 
+	"cahut.cloud/internal/mediatype"
 	"cahut.cloud/internal/operation"
 )
 
@@ -44,7 +45,7 @@ func loadBuiltin(fsys fs.FS) (*builtin, error) {
 		if err != nil {
 			return err
 		}
-		b.files = append(b.files, File{Path: p, Type: TypeOf(p), Content: content})
+		b.files = append(b.files, File{Path: p, Type: mediatype.Of(p), Content: content})
 		return nil
 	})
 	if err != nil {

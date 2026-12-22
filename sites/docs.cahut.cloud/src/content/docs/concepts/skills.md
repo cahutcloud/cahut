@@ -97,10 +97,10 @@ With claude.ai, Codex, and ChatGPT when you do not pick Cahut, name the skill, o
 
 The administrators of a Cahut mark up to three of its skills **For every Window**, on the page of each skill: its brand, the notices of its forms, its conventions. AIs must then read them before they publish or update a Window.
 
-- `publish_window` and `update_window` take `follows`: the skills that the Window follows, each as its name and the version that `get_skill` gives, such as `charte-acme@3f9a2c1b`.
+- `publish_window` and `update_window` take `follows`: the skills that the Window follows, each as its name and the version that `get_skill` gives, such as `charte-acme@3f9a2c1b`. An update names them each time, even when it changes one word.
 - A call of an AI whose `follows` lacks the current version of a marked skill is refused, and publishes nothing. The refusal carries the skill whole, the list of its files and what to give in `follows`. The AI makes the Window again as the skill says, and its next call passes.
 - The version comes only with the text of the skill, from `get_skill` or from the refusal: an AI that gives it received the skill. Cahut keeps nothing between two calls, so the gate holds for each conversation.
-- A new version of a marked skill changes its version: the next publication is refused once, and receives the new text. A Window already published does not change: the AI publishes it again to follow the new version.
+- A new version of a marked skill changes its version: the next publication is refused once, and receives the new text. A Window already published does not change: an AI updates it to follow the new version.
 - The gate stops AIs only. A person who publishes is never stopped, and an individual Cahut has no gate.
 - A marked skill holds a `SKILL.md` of 16 KiB at most, since the refusal carries it whole.
 
@@ -120,7 +120,7 @@ A file given to `publish_window` or `update_window` may name `from_skill` in pla
 
 - Cahut copies the bytes of the current version of the skill into the version of the Window, if the person the AI acts for may read the skill. The AI sends neither the logo nor the font.
 - The limits of a Window count the files it copies.
-- A Window carries its copy, and Cahut serves nothing under `/-/` for Windows to link: when the skill changes, the Window keeps the files it had until its AI publishes it again.
+- A Window carries its copy, and Cahut serves nothing under `/-/` for Windows to link: when the skill changes, the Window keeps the files it had, through its updates too, until one of them gives these files again with `from_skill`.
 
 ## Limits
 

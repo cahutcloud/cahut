@@ -7,7 +7,7 @@ A Window can keep what its readers write: the answers of a poll, the messages of
 
 ## What the declaration says
 
-The AI that publishes a version gives its declaration `data`. A petition, for example:
+The AI that publishes a Window, or changes its declaration, gives it `data`. A petition, for example:
 
 ```json
 "declaration": {
@@ -30,7 +30,7 @@ The AI that publishes a version gives its declaration `data`. A petition, for ex
 
 | Field | What it holds |
 | --- | --- |
-| `migrations` | The SQL that makes the database, in order: statements that create tables, indexes, views and triggers, add columns and insert rows. Cahut runs once those that have not run yet. A new version gives again those that ran, unchanged, and adds new ones at the end. |
+| `migrations` | The SQL that makes the database, in order: statements that create tables, indexes, views and triggers, add columns and insert rows. Cahut runs once those that have not run yet. An update without a declaration keeps the declaration, and runs no migration. An update with a declaration gives again those that ran, unchanged, and adds new ones at the end. |
 | `readable` | The tables, and of each the columns, that readers read with a `SELECT` of their own. Every other column of these tables reads as `NULL`, in a result as in a `WHERE`, a join or a sort, and every other table is refused. |
 | `queries` | The statements that the pages call by name, one statement each, with `who` may call it: `anyone` who opens the Window, `people` signed in to the Cahut, or the `members` of its Room. A query runs with the whole database: it gives what readers may not read themselves, such as the totals of a vote. |
 | `closes` | When the queries that write stop. Reading goes on. |

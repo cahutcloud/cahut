@@ -111,7 +111,7 @@ In the console, the field at the head of every page searches, and opens the Wind
 
 A Window keeps two versions: the current one, which readers see, and the one before.
 
-- `update_window` publishes a new version at the same address, with all its files. The current version becomes the previous one, and the version before that is deleted.
+- `update_window` publishes a new version at the same address, and takes only what changes: files to add or replace, changes to the text of a file, files to take away. Every other file stays, and so does the declaration unless the update gives another. The current version becomes the previous one, and the version before that is deleted. See [Update a Window](/connect/publish/#update-a-window).
 - `rollback_window` goes back to the previous version. The version it leaves becomes the previous one, so a second rollback undoes the first. Versions keep their numbers: after a rollback from 3 to 2, the next update is 4.
 - `trash_window` puts a Window in the trash: it no longer opens, it leaves the lists, and its name stays taken. `restore_window` brings it back as it was, with its versions and its access.
 
@@ -153,7 +153,7 @@ Browsers keep these files, and ask the Cahut at each visit whether they still ho
 
 ## What a Window declares
 
-The AI that publishes a version declares what its pages do: whether they run scripts, every origin they load anything from or call, and the origins their forms send to. Cahut writes the rest of the policy from it, so that a Window that declares no call can make none:
+The AI that publishes a Window declares what its pages do: whether they run scripts, every origin they load anything from or call, and the origins their forms send to. An update keeps that declaration, or gives another, whole. Cahut writes the rest of the policy from it, so that a Window that declares no call can make none:
 
 ```text
 sandbox allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads [allow-scripts];

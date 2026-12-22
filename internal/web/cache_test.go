@@ -1,6 +1,8 @@
 package web
 
 import (
+	"fmt"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -158,6 +160,28 @@ func TestSameVersionServedOtherwise(t *testing.T) {
 				t.Errorf("GET %s = %d %q with the policy %q, want %q with %q", path, resp.StatusCode, body, csp, tt.body, tt.policy)
 			}
 		})
+	}
+}
+
+// A release of Cahut, or the files of the server, may give another type to
+// a file that has not changed: a 304 would leave the reader with the type
+// that it had.
+func TestSameFileOfAnotherType(t *testing.T) {
+	f := setup(t)
+	// The types that Go learns stay until the process ends: each run of the
+	// test needs an extension that no other gave.
+	ext := fmt.Sprintf(".cahut-test-%d", time.Now().UnixNano())
+	f.call(t, "localhost", f.person(t, "localhost", "olivier"), "publish_window", `{"title": "Q3", "kind": "site", "declaration": {"scripts": false},
+		"files": [{"path": "index.html", "content": "<h1>Q3</h1>"}, {"path": "notes`+ext+`", "content": "<h1>Notes</h1>"}]}`)
+	f.setAccess(t, "localhost", "q3", window.AccessPublic)
+	path := "/olivier/q3/notes" + ext
+	first, _ := f.fetch(t, "localhost", path, "", nil, nil)
+	if err := mime.AddExtensionType(ext, "text/x-cahut-test"); err != nil {
+		t.Fatal(err)
+	}
+	resp, _ := f.fetch(t, "localhost", path, "", nil, revalidation(first))
+	if typ := resp.Header.Get("Content-Type"); resp.StatusCode != http.StatusOK || typ != "text/x-cahut-test; charset=utf-8" {
+		t.Errorf("GET %s, of another type = %d, a %q", path, resp.StatusCode, typ)
 	}
 }
 

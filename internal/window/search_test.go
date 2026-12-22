@@ -14,10 +14,10 @@ import (
 
 func TestTextOf(t *testing.T) {
 	got := textOf(pagesOf([]decoded{
-		{"b.html", []byte("<p>Second page</p>")},
-		{"css/deck.css", []byte("ignored")},
-		{"a.HTM", []byte("<p>First   page</p>")},
-		{"index.html", []byte(`<!doctype html><html><head><title>Q3 review</title><style>h1 { color: red }</style>
+		{path: "b.html", data: []byte("<p>Second page</p>")},
+		{path: "css/deck.css", data: []byte("ignored")},
+		{path: "a.HTM", data: []byte("<p>First   page</p>")},
+		{path: "index.html", data: []byte(`<!doctype html><html><head><title>Q3 review</title><style>h1 { color: red }</style>
 			<script>const secret = "nothing";</script></head><body><h1>Été&nbsp;en <b>Bretagne</b></h1>
 			<img src="a.png" alt="A map of sales"><template><p>Not shown</p></template><template/><noscript>Turn on scripts</noscript>
 			<svg><text>Drawn</text></svg><p>The end &amp; more</p></body></html>`)},
@@ -29,11 +29,11 @@ func TestTextOf(t *testing.T) {
 
 	// The text stops at MaxText, between two words.
 	long := strings.Repeat("word ", MaxText/4)
-	if got := textOf([]decoded{{"index.html", []byte(long)}, {"more.html", []byte("after")}}); len(got) > MaxText || strings.Contains(got, "after") ||
+	if got := textOf([]decoded{{path: "index.html", data: []byte(long)}, {path: "more.html", data: []byte("after")}}); len(got) > MaxText || strings.Contains(got, "after") ||
 		!strings.HasSuffix(got, "word") {
 		t.Errorf("textOf of a long page: %d bytes, ends with %q", len(got), got[max(len(got)-10, 0):])
 	}
-	if got := textOf([]decoded{{"index.html", []byte("caf\xe9 au lait")}}); got != "caf� au lait" {
+	if got := textOf([]decoded{{path: "index.html", data: []byte("caf\xe9 au lait")}}); got != "caf� au lait" {
 		t.Errorf("textOf of a page that is not UTF-8 = %q", got)
 	}
 	if got := textOf(nil); got != "" {
@@ -179,6 +179,33 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+// TestUpdateSearchesTheFilesThatStay checks that a search finds the words
+// of the pages that an update leaves as they are, and of those it edits.
+func TestUpdateSearchesTheFilesThatStay(t *testing.T) {
+	f := setup(t)
+	id := publishFiles(t, f, map[string]string{
+		"index.html":      "<h1>Summer</h1>",
+		"pages/shop.html": "<p>Umbrellas</p>",
+		"pages/team.html": "<p>Ana and Ben</p>",
+		"pages/old.html":  "<p>Raincoats</p>",
+	})
+	f.updated(t, `{"window": "olivier/q3", "files": [{"path": "index.html", "content": "<h1>Autumn</h1>"}], "remove": ["pages/old.html"],
+		"edits": [{"path": "pages/team.html", "find": "Ben", "replace": "Chloe"}]}`)
+	for query, want := range map[string]int{"autumn": 1, "umbrellas": 1, "ana chloe": 1, "summer": 0, "ben": 0, "raincoats": 0} {
+		out, err := f.invoke(t, f.olivier, "list_windows", `{"query": "`+query+`"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(out.(List).Windows); got != want {
+			t.Errorf("a search of %q finds %d Windows, want %d", query, got, want)
+		}
+	}
+	// The page that stays is still shared with the version before.
+	if !sameFile(t, f.s, id, "pages/shop.html") {
+		t.Error("pages/shop.html is written again, though it stays")
+	}
+}
+
 func TestReadTexts(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -233,11 +260,11 @@ func TestReadTexts(t *testing.T) {
 		texts = append(texts, s)
 	}
 	rows.Close()
-	if want := []string{"Mountains of Morocco Atlas notes", "Rivers of Morocco", ""}; !slices.Equal(texts, want) {
+	if want := []string{"Mountains of Morocco Atlas notes", "Rivers of Morocco Atlas notes", ""}; !slices.Equal(texts, want) {
 		t.Errorf("the texts read = %q, want %q", texts, want)
 	}
 	out, err := f.invoke(t, f.olivier, "list_windows", `{"query": "rivers"}`)
-	if err != nil || len(out.(List).Windows) != 1 || out.(List).Windows[0].Excerpt != "Rivers of Morocco" {
+	if err != nil || len(out.(List).Windows) != 1 || out.(List).Windows[0].Excerpt != "Rivers of Morocco Atlas notes" {
 		t.Errorf("a search after ReadTexts = %+v, %v", out, err)
 	}
 	if n := f.count(t, "SELECT count(*) FROM window_search WHERE window_search MATCH 'mountains'"); n != 0 {
