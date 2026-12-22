@@ -354,6 +354,23 @@ if command -v restorecon >/dev/null; then
 	restorecon "$bin_path" "$unit_file" "$units"/cahut-update.* "$state_dir" || true
 fi
 
+# port_taken prints the port that the service could not listen on, and what
+# holds it, such as "port 443: nginx on 0.0.0.0:443". It fails when the
+# journal gives another reason.
+port_taken() {
+	port=$(journalctl -u cahut --since=-1min --no-pager -o cat 2>/dev/null |
+		sed -n 's/.*listen tcp [^ ]*:\([0-9]*\): bind: address already in use.*/\1/p' | tail -n 1)
+	[ -n "$port" ] || return 1
+	ss -Hltnp "sport = :$port" 2>/dev/null | awk -v port="$port" '
+		BEGIN { printf "port %s", port }
+		{
+			name = "a program"
+			if (match($0, /\(\("[^"]+"/)) name = substr($0, RSTART + 3, RLENGTH - 4)
+			printf "%s%s on %s", (NR == 1 ? ": " : ", "), name, $4
+		}
+	'
+}
+
 # as_cahut runs a cahut command as the service user, on its data.
 as_cahut() { runuser -u cahut -- "$bin_path" "$@" --data "$data_dir"; }
 
@@ -386,7 +403,12 @@ systemctl enable --quiet cahut
 systemctl enable --quiet --now cahut-update.timer cahut-update.path
 systemctl restart cahut
 sleep 2
-systemctl is-active --quiet cahut || die "the service did not start: see journalctl -u cahut"
+if ! systemctl is-active --quiet cahut; then
+	if taken=$(port_taken); then
+		die "the service did not start: another program holds $taken. Stop it, or put it in front of Cahut as https://docs.cahut.cloud/admin/service/#behind-a-proxy says, then run the script again"
+	fi
+	die "the service did not start: see journalctl -u cahut"
+fi
 
 say "$("$bin_path" version) is running"
 
