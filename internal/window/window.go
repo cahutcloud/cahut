@@ -23,6 +23,7 @@ import (
 
 	"cahut.cloud/internal/account"
 	"cahut.cloud/internal/address"
+	"cahut.cloud/internal/disk"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/room"
 	"cahut.cloud/internal/settings"
@@ -383,7 +384,7 @@ func (s *Service) publish(ctx context.Context, c *operation.Call, in PublishInpu
 	if err != nil {
 		return Window{}, err
 	}
-	if err := s.checkSpace(size); err != nil {
+	if err := disk.Check(s.dir, size); err != nil {
 		return Window{}, err
 	}
 	declared, err := in.Declaration.check()
@@ -517,8 +518,8 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 		return Window{}, err
 	}
 	// Where the disk has no hard links, the copies of the files that stay
-	// take room too: MaxSize at most, which MinFreeSpace covers.
-	if err := s.checkSpace(v.written); err != nil {
+	// take room too: MaxSize at most, which disk.MinFreeSpace covers.
+	if err := disk.Check(s.dir, v.written); err != nil {
 		return Window{}, err
 	}
 	// Without a declaration, that of the current version stays, and its

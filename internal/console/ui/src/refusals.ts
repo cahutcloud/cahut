@@ -60,6 +60,7 @@ const said = words<Sentences>({
 			"This Cahut is suspended by the administrators of its server. It keeps everything it holds, and opens again once they resume it: ask its administrators.",
 		description_control: "The description holds a control character: write it in plain text.",
 		description_too_long: (v) => `The description has ${v.length} characters: use at most ${v.limit}, a sentence or two.`,
+		disk_almost_full: (v) => `The disk of the server is almost full, with ${v.free} MiB free: ask its administrator to make room.`,
 		email_already_yours: (v) => `${v.email} is already your e-mail address.`,
 		email_link_gone: "This link is unknown, used or expired: change your address again from your account.",
 		email_taken: (v) => `${v.email} is already the e-mail address of another person of this Cahut.`,
@@ -187,6 +188,8 @@ const said = words<Sentences>({
 			"Cette Cahut est suspendue par les administrateurs de son serveur. Elle garde tout ce qu'elle contient, et rouvre dès qu'ils la réactivent : demandez à ses administrateurs.",
 		description_control: "La description contient un caractère de contrôle : écrivez-la en texte simple.",
 		description_too_long: (v) => `La description fait ${v.length} caractères : ${v.limit} au plus, une phrase ou deux.`,
+		disk_almost_full: (v) =>
+			`Le disque du serveur est presque plein, avec ${v.free} Mio libres : demandez à son administrateur de faire de la place.`,
 		email_already_yours: (v) => `${v.email} est déjà votre adresse e-mail.`,
 		email_link_gone: "Ce lien est inconnu, déjà utilisé ou expiré : changez à nouveau votre adresse depuis votre compte.",
 		email_taken: (v) => `${v.email} est déjà l'adresse e-mail d'une autre personne de cette Cahut.`,

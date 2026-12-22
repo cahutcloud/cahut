@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"cahut.cloud/internal/account"
+	"cahut.cloud/internal/disk"
 	"cahut.cloud/internal/knock"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/server"
@@ -164,7 +165,7 @@ func toolsPage(s sample) (page, error) {
 		{"Size of one request to " + code("/mcp"), "about " + mebibytes(web.MaxRequestSize) + ", room for the files in base64"},
 		{"Requests larger than " + mebibytes(web.BigRequest) + " served at once", strconv.Itoa(web.BigRequests) + ", the others wait their turn"},
 		{"Sessions opened with one token", fmt.Sprintf("%d at once, then one every %d seconds", web.MCPSessionBurst, int(web.MCPSessionEvery.Seconds()))},
-		{"Space left free on the disk of the server", mebibytes(window.MinFreeSpace) + ", below which a publication is refused"},
+		{"Space left free on the disk of the server", mebibytes(disk.MinFreeSpace) + ", below which a publication is refused"},
 	})
 
 	m.block("## Tools")

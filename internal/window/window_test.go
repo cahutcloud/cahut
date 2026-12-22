@@ -16,6 +16,7 @@ import (
 
 	"cahut.cloud/internal/account"
 	"cahut.cloud/internal/address"
+	"cahut.cloud/internal/disk"
 	"cahut.cloud/internal/logbook"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/room"
@@ -890,13 +891,13 @@ func current(ctx context.Context, db *store.DB, room, name string) (int64, int, 
 // rather than fill the disk that every Cahut of the server shares.
 func TestFullDiskRefusesPublications(t *testing.T) {
 	f := setup(t)
-	free := uint64(MinFreeSpace + 1<<20)
-	defer func(old func(string) (uint64, error)) { freeSpace = old }(freeSpace)
-	freeSpace = func(string) (uint64, error) { return free, nil }
+	free := int64(disk.MinFreeSpace + 1<<20)
+	defer func(old func(string) (int64, error)) { disk.Free = old }(disk.Free)
+	disk.Free = func(string) (int64, error) { return free, nil }
 	if _, err := f.invoke(t, f.olivier, "publish_window", deck); err != nil {
 		t.Fatalf("publish with room on the disk: %v", err)
 	}
-	free = MinFreeSpace
+	free = disk.MinFreeSpace
 	if _, err := f.invoke(t, f.olivier, "publish_window", strings.Replace(deck, "Revue", "Autre revue", 1)); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "almost full") {
 		t.Errorf("publish on a full disk: err = %v", err)
 	}
@@ -907,8 +908,8 @@ func TestFullDiskRefusesPublications(t *testing.T) {
 func TestUpdateNeedsSpaceForWhatItWrites(t *testing.T) {
 	f := setup(t)
 	publishFiles(t, f, map[string]string{"index.html": composePage, "img/a.png": strings.Repeat("x", 2<<10)})
-	defer func(old func(string) (uint64, error)) { freeSpace = old }(freeSpace)
-	freeSpace = func(string) (uint64, error) { return MinFreeSpace + 1<<10, nil }
+	defer func(old func(string) (int64, error)) { disk.Free = old }(disk.Free)
+	disk.Free = func(string) (int64, error) { return disk.MinFreeSpace + 1<<10, nil }
 	f.updated(t, `{"window": "olivier/q3", "edits": [{"path": "index.html", "find": "<h1>Q3", "replace": "<h1>Q4"}]}`)
 	for name, args := range map[string]string{
 		"a file":  `"files": [{"path": "b.txt", "content": "` + strings.Repeat("x", 2<<10) + `"}]`,

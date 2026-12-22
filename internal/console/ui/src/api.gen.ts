@@ -629,6 +629,11 @@ export interface Found {
   skills: Summary[];
 }
 
+export interface FreeSpace {
+  /** what is left on the disk, in MiB */
+  free: number;
+}
+
 export type GetAccountInput = Record<string, never>;
 
 export type GetCahutInput = Record<string, never>;
@@ -2492,6 +2497,8 @@ export interface Refusals {
   description_control: null;
   /** the description has {length} characters: use at most {limit}, a sentence or two */
   description_too_long: DescriptionLength;
+  /** the disk of the server is almost full, with {free} MiB free: nothing was added. Ask its administrator to make room, or purge Windows from the trash */
+  disk_almost_full: FreeSpace;
   /** {email} is already your e-mail address */
   email_already_yours: TakenEmail;
   /** this link is unknown, used or expired: change your address again from your account */

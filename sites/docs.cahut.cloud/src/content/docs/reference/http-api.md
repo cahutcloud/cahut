@@ -66,6 +66,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `cahut_suspended` |  | This Cahut is suspended by the administrators of its server: it keeps everything it holds, and nothing in it can be read or changed until they resume it. Ask the administrators of the Cahut, or, for an AI, tell the person you act for |
 | `description_control` |  | The description holds a control character: write it in plain text |
 | `description_too_long` | `length`, `limit` | The description has {length} characters: use at most {limit}, a sentence or two |
+| `disk_almost_full` | `free` | The disk of the server is almost full, with {free} MiB free: nothing was added. Ask its administrator to make room, or purge Windows from the trash |
 | `email_already_yours` | `email` | {email} is already your e-mail address |
 | `email_link_gone` |  | This link is unknown, used or expired: change your address again from your account |
 | `email_taken` | `email` | {email} is already the e-mail address of another person of this Cahut |

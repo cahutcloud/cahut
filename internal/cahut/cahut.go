@@ -16,6 +16,7 @@ import (
 	"cahut.cloud/internal/account"
 	"cahut.cloud/internal/credential"
 	"cahut.cloud/internal/knock"
+	"cahut.cloud/internal/library"
 	"cahut.cloud/internal/logbook"
 	"cahut.cloud/internal/mail"
 	"cahut.cloud/internal/moderation"
@@ -81,6 +82,9 @@ type Cahut struct {
 	// docs/adr/0056-a-database-for-each-window.md.
 	Data    *windata.Pool
 	ownData bool
+	// Library keeps the files that people send to its Rooms. See
+	// docs/adr/0067-a-library-of-files-in-each-room.md.
+	Library *library.Service
 }
 
 // Open opens the Cahut in cfg.Dir, creating it if needed.
@@ -97,6 +101,11 @@ func Open(ctx context.Context, cfg Config) (*Cahut, error) {
 		db.Close()
 		return nil, fmt.Errorf("read the secrets of %s: %w", cfg.Domain, err)
 	}
+	libraryKey, err := secret(ctx, db, "library")
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("read the secrets of %s: %w", cfg.Domain, err)
+	}
 	r := operation.NewRegistry(db)
 	r.Individual = func(ctx context.Context, tx *sql.Tx) (bool, error) { return settings.IsIndividual(ctx, tx) }
 	r.Suspended = settings.CheckActive
@@ -106,6 +115,7 @@ func Open(ctx context.Context, cfg Config) (*Cahut, error) {
 	if ownData {
 		data = windata.NewPool(windata.Options{})
 	}
+	files := library.NewService(filepath.Join(cfg.Dir, "library"), cfg.BaseURL, cfg.ConsoleURL, libraryKey)
 	w := window.NewService(filepath.Join(cfg.Dir, "windows"), cfg.BaseURL, frameKey, data)
 	w.ModeratorOpens = func(ctx context.Context, q account.RowQuerier, f window.Frame, now time.Time) (bool, error) {
 		return moderation.FrameOpens(ctx, q, f, now, cfg.AdminSessionLasts)
@@ -164,7 +174,7 @@ func Open(ctx context.Context, cfg Config) (*Cahut, error) {
 	}
 	operation.Register(r, about)
 	return &Cahut{Domain: cfg.Domain, DB: db, Registry: r, Windows: w, OAuth: auth, About: about, Outbox: outbox, FrameKey: frameKey,
-		Data: data, ownData: ownData}, nil
+		Data: data, ownData: ownData, Library: files}, nil
 }
 
 // secret returns the random secret of the Cahut called name, drawn on first
