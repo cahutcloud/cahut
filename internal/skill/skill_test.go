@@ -823,7 +823,7 @@ func TestTheDiskCountsSkills(t *testing.T) {
 	_, err := operation.Do(ctx, f.r, WriteSkill, f.olivier, WriteInput{Scope: ScopeCahut, Skill: "charte-zeta", Text: textOf("charte-zeta", "Z.", ""),
 		Files: []FileInput{{Path: "a.md", Content: strings.Repeat("x", 20)}}})
 	var r *operation.Refusal
-	if !errors.Is(err, operation.ErrForbidden) || !strings.Contains(err.Error(), "delete a skill, or files that no Window shows, or purge Windows from the trash, or ask") ||
+	if !errors.Is(err, operation.ErrForbidden) || !strings.Contains(err.Error(), "delete a skill, or files that no Window shows, or purge Windows from the trash, which still count, or ask") ||
 		!errors.As(err, &r) || r.Code != "cahut_disk_limit" || r.Values.(settings.CahutDisk).Remedy != "skills" {
 		t.Errorf("a skill past the limit of the disk: err = %v, want the refusal cahut_disk_limit", err)
 	}

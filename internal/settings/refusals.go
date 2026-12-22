@@ -14,7 +14,7 @@ var (
 	cahutDiskNoRoom = operation.NewRefusalOf[CahutNoRoom]("cahut_disk_no_room", operation.ErrForbidden,
 		"this Cahut has no room for {added} more, under the limit that the administrators of its server set: {remedy}, or {ask}")
 	personDiskLimit = operation.NewRefusalOf[PersonDisk]("person_disk_limit", operation.ErrForbidden,
-		"{person} {used}, and {added} more would take them past the limit of each person in this Cahut, {limit}: {remedy}, or {ask}")
+		"{person} keep {used}, and {added} more would take them past the limit of each person in this Cahut, {limit}: {remedy}, or {ask}")
 )
 
 // CahutDisk fills the refusal of the limit of the disk of a Cahut.
@@ -60,7 +60,7 @@ const (
 )
 
 func (r Remedy) String() string {
-	const files = "files that no Window shows, or purge Windows from the trash"
+	const files = "files that no Window shows, or purge Windows from the trash, which still count"
 	if r == remedySkills {
 		return "delete a skill, or " + files
 	}
@@ -89,12 +89,12 @@ func (r Raiser) String() string {
 }
 
 // Keeper is the handle of the person who keeps what a limit counts, or
-// empty for the caller.
+// empty for the caller. An English message names what they keep.
 type Keeper string
 
 func (k Keeper) String() string {
 	if k == "" {
-		return "your Windows and your files keep"
+		return "your Windows and your files"
 	}
-	return "the Windows and the files of " + string(k) + " keep"
+	return "the Windows and the files of " + string(k)
 }

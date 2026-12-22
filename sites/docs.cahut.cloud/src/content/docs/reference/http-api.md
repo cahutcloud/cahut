@@ -120,7 +120,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `not_in_room` | `room` | You are not in the Room {room}: only its members have access to it, and the owners of a team Room can add you |
 | `password_too_long` | `length`, `limit` | The password has {length} characters: use at most {limit} |
 | `password_too_short` | `length`, `limit` | The password has {length} characters: use at least {limit} |
-| `person_disk_limit` | `person`, `used`, `added`, `limit`, `remedy`, `ask` | {person} {used}, and {added} more would take them past the limit of each person in this Cahut, {limit}: {remedy}, or {ask} |
+| `person_disk_limit` | `person`, `used`, `added`, `limit`, `remedy`, `ask` | {person} keep {used}, and {added} more would take them past the limit of each person in this Cahut, {limit}: {remedy}, or {ask} |
 | `report_decided` | `report` | Report {report} is decided already: list_reports gives those that wait |
 | `report_note_too_long` | `limit` | The note holds more than {limit} characters: keep it shorter |
 | `room_name_invalid` | `name` | Name {name}: use 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or a digit |

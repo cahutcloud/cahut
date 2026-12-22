@@ -2798,7 +2798,7 @@ export interface Refusals {
   password_too_long: Length;
   /** the password has {length} characters: use at least {limit} */
   password_too_short: Length;
-  /** {person} {used}, and {added} more would take them past the limit of each person in this Cahut, {limit}: {remedy}, or {ask} */
+  /** {person} keep {used}, and {added} more would take them past the limit of each person in this Cahut, {limit}: {remedy}, or {ask} */
   person_disk_limit: PersonDisk;
   /** report {report} is decided already: list_reports gives those that wait */
   report_decided: ReportRef;

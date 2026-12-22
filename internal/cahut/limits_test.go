@@ -296,7 +296,7 @@ func TestLimitOfDisk(t *testing.T) {
 	// purged.
 	_, err := l.invoke(olivier, "trash_window", map[string]string{"window": "olivier/report"})
 	l.ok(err, "trash_window")
-	l.refused(l.publish(olivier, "", "Notes", 100), "delete files that no Window shows, or purge Windows from the trash, or ask")
+	l.refused(l.publish(olivier, "", "Notes", 100), "delete files that no Window shows, or purge Windows from the trash, which still count, or ask")
 	_, err = l.invoke(olivier, "purge_window", map[string]string{"window": "olivier/report"})
 	l.ok(err, "purge_window")
 	l.ok(l.publish(olivier, "", "Notes", 100), "publish once Report is purged")

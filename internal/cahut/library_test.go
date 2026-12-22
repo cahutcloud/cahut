@@ -222,7 +222,7 @@ func TestDiskCountsUploads(t *testing.T) {
 	}
 	_, err := l.start(olivier, "", "two.mov", 500*mb, "")
 	l.refused(err, "this Cahut keeps 600 MB, and 500 MB more would take it past its limit of 1 GB, set by the administrators of its server: "+
-		"delete files that no Window shows, or purge Windows from the trash, or ask")
+		"delete files that no Window shows, or purge Windows from the trash, which still count, or ask")
 	l.says(err, "cahut_disk_limit", `{"used":600000000,"added":500000000,"limit":1000000000,"remedy":"files","ask":"server"}`)
 	l.set(settings.Limits{Disk: n(600 * mb)})
 	l.refused(l.publish(olivier, "", "Notes", 10), "keeps 600 MB, and 10 bytes more")

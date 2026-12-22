@@ -42,7 +42,9 @@ type Frame struct {
 
 const frameSize = 8 + 1 + 8 + 8
 
-// framePurpose is empty: the frame key signs nothing but frames.
+// framePurpose is empty: of the addresses, the frame key signs those of
+// frames alone. It also derives the key of the :reader values, from a text
+// longer than a frame, which no frame can equal: see readerValue.
 const framePurpose = ""
 
 // Sign returns the capability and its signature, in base64url.
