@@ -68,7 +68,7 @@ See [What a Window declares](/concepts/rooms-and-windows/#what-a-window-declares
 | A file of a library | 500 MB |
 | Files in the library of a Room | 2,000 |
 | An upload link | 1 hour, 200 files and 2 GB |
-| Previews of photos and videos that an AI asks for in one call | 10, of 640 pixels on their long side |
+| Previews of photos and videos that an AI asks for in one call | 10 files of one Room, of 640 pixels on their long side, 700 kB in all |
 | Title of a Window or a Room | 200 bytes |
 | Description of a Window or a Room | 300 characters |
 | Tags of a Window | 10, each of 32 characters |
