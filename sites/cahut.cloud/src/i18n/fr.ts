@@ -324,6 +324,10 @@ const fr: Dictionary = {
 						text: "Retrouvez n'importe quelle page, présentation ou tableau de bord de vos Rooms par l'un de ses mots ou un tag.",
 					},
 					{
+						area: 'Fichiers',
+						text: "Les photos, vidéos et PDF de chaque Room, envoyés depuis la console, ou depuis un téléphone par le lien que donne l'IA, et placés dans les pages par leurs noms.",
+					},
+					{
 						area: 'Données',
 						text: "Une base SQLite pour chaque page, sur votre serveur : sondages, formulaires, pétitions et suivis gardent ce qu'écrivent leurs lecteurs.",
 					},
@@ -570,10 +574,14 @@ const fr: Dictionary = {
 					title: "Les skills d'une Cahut",
 					text: "Chaque Cahut garde les skills de son équipe et de chaque personne, comme sa charte ou la relance d'une facture, que peut lire chaque IA branchée sur elle, quelle que soit l'IA.",
 				},
+				{
+					title: 'Les fichiers de chaque Room',
+					text: "Chaque Room garde les photos, les vidéos et les PDF que ses personnes envoient, depuis la console ou par le lien que donne une IA. Cahut efface le lieu où les photos et les vidéos ont été prises, et les IA placent les fichiers dans des Windows par leurs noms. Mettre à jour une Window ne demande que ce qui change.",
+				},
 			],
 			milestones: 'Les jalons sur GitHub',
 			todayTitle: "Ce qui marche aujourd'hui",
-			todayLead: "Les lots 0 à 12 sont faits, et la première version a rempli les critères de réussite sur un serveur vierge. Aujourd'hui, dans une Cahut :",
+			todayLead: "Les lots 0 à 13 sont faits, et la première version a rempli les critères de réussite sur un serveur vierge. Aujourd'hui, dans une Cahut :",
 			today: [
 				"Une commande qui installe un serveur Linux, un premier démarrage dans le navigateur, et des mises à jour quotidiennes depuis les releases signées, avec retour arrière.",
 				"Un service sur un serveur Linux, qui porte une ou plusieurs Cahuts, chacune à son domaine avec son certificat, ou à l'adresse IPv4 du serveur tant qu'elle n'en a pas.",
@@ -584,6 +592,7 @@ const fr: Dictionary = {
 				"Des Windows publiées par MCP : documents, présentations, tableaux de bord et sites statiques, servis dans un bac à sable qui les tient à ce que leur IA déclare charger et appeler.",
 				"Deux versions de chaque Window avec retour en arrière, une corbeille, et un accès : Room seulement, interne, avec une Key ou public, jusqu'à une date.",
 				'Des tags sur les Windows, et une recherche dans leurs titres, descriptions, tags et pages, dans la console et pour les IA.',
+				"Les fichiers de chaque Room : photos, vidéos, PDF et autres, jusqu'à 500 Mo chacun, envoyés depuis la console, ou depuis un téléphone par le lien que donne une IA. Cahut efface le lieu où les photos et les vidéos ont été prises, sauf si vous gardez les originaux. Une IA voit en petit celles qu'elle demande, et les place dans des Windows par leurs noms.",
 				"Les données de chaque Window, dans une base SQLite à elle sur le serveur : sondages, formulaires, pétitions et suivis gardent ce qu'écrivent leurs lecteurs, et les membres de sa Room et leurs IA les lisent et les changent, avec des copies où revenir.",
 				'Des signalements de Windows, par tout le monde, sans compte, et des modérateurs qui retirent une Window avec un motif pour sa Room, puis la rétablissent.',
 				"Knock first : ce qu'une IA ne peut pas défaire, ou ce qui change ce qu'une personne peut faire, attend sa personne, qui l'approuve ou le refuse dans la console.",

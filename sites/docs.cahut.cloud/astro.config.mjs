@@ -53,6 +53,7 @@ export default defineConfig({
 						'concepts/vocabulary',
 						'concepts/cahuts',
 						'concepts/rooms-and-windows',
+						'concepts/files',
 						'concepts/data',
 						'concepts/skills',
 						'concepts/access',

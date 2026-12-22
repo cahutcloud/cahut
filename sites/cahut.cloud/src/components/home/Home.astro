@@ -27,10 +27,10 @@ const t = useTranslations(lang);
 const layers = t.statement.layers.map((layer, index) => ({ ...layer, home: index === 1 }));
 
 const featureIcons: IconName[][] = [
-	['file-text', 'box', 'history', 'search', 'file-down'],
-	['plug'],
+	['file-text', 'box', 'history', 'search', 'image', 'database', 'file-down'],
+	['plug', 'book-open'],
 	['link', 'mail', 'message-square', 'users', 'log-in'],
-	['terminal', 'monitor-cog', 'globe', 'gauge', 'scroll-text', 'hard-drive-upload', 'refresh-cw'],
+	['terminal', 'monitor-cog', 'globe', 'gauge', 'flag', 'scroll-text', 'hard-drive-upload', 'refresh-cw'],
 ];
 const featureGroups = t.features.groups.map((group, index) => ({
 	...group,

@@ -14,7 +14,7 @@ description: Where Cahut keeps its files, how the systemd service runs, its sett
 | `/etc/cahut/update.env` | The token that reads the releases of a private fork, when the installer got one, for root only |
 | `/etc/systemd/system/cahut.service` | The systemd unit |
 | `/etc/systemd/system/cahut-update.*` | The updater: its service, its daily timer, and the path unit that starts it when the console asks |
-| `/var/lib/cahut/` | The data: the records of the server, every Cahut with its Windows, and the certificates |
+| `/var/lib/cahut/` | The data: the records of the server, every Cahut with its Windows and its libraries of files, and the certificates |
 | `/var/lib/cahut-update/` | The state of updates, the previous binary and the copy of the databases before the last update |
 
 [Cahuts and servers](/concepts/cahuts/#on-disk) shows what the data folder holds.
@@ -119,6 +119,37 @@ When a proxy passes port 80 as it comes, with the PROXY protocol, as a load bala
 
 [cahut doctor](/admin/doctor/) names the proxies that the service trusts, and says when the last connection of one came without a valid header.
 
+### Large files behind a proxy
+
+People send [files](/concepts/files/) of up to 500 MB to their Rooms. A proxy that leaves TLS to Cahut, as above, passes them without a setting of its own.
+
+A proxy that ends TLS itself, then calls Cahut over HTTPS, reads each request, and its own limits stop the files. It must let through:
+
+| What | How much |
+| --- | --- |
+| The size of a request | 10 MB for the console, which sends files in parts of 8 MiB. 500 MB for `curl -T`, which sends a file whole |
+| The time of a request | As long as bytes arrive. Cahut sets no other end to a file on its way, and gives up after a minute of silence |
+| The time of an answer | Two minutes: Cahut cleans a large video before it answers |
+| The request itself | As it comes, without keeping it whole on the disk of the proxy first |
+
+In nginx:
+
+```nginx
+location / {
+    proxy_pass https://127.0.0.1:8443;
+    proxy_set_header Host $host;
+    proxy_ssl_server_name on;
+    proxy_ssl_name $host;
+    client_max_body_size 500m;
+    client_body_timeout 60s;
+    proxy_request_buffering off;
+    proxy_read_timeout 120s;
+}
+```
+
+- nginx refuses a request of more than 1 MB by default, with the status `413`. The console then says that a server between you and Cahut takes nothing this large, and trying again changes nothing.
+- Such a proxy cannot send the PROXY protocol. Cahut then sees every client at the address of the proxy, and its limits by address count them all together: leave TLS to Cahut when you can.
+
 ## Logs
 
 The service writes to the journal:
@@ -165,7 +196,13 @@ sudo tar -C /var/lib -czf cahut-backup.tar.gz cahut
 sudo systemctl start cahut
 ```
 
-Stop the service first: a copy of a database in use may not open. The folder holds the data of each Window too, in `windows/<id>/data/`, with its copies.
+Stop the service first: a copy of a database in use may not open. The folder holds the data of each Window too, in `windows/<id>/data/`, with its copies, and the files that people sent to their Rooms, in the folder `library/` of each Cahut.
+
+- Keep `library/` in the backup, with the database of the same moment. Without it, a Cahut lists files that it no longer holds. The Windows keep those that they show.
+- A file that a Window shows is a hard link to the one of `library/`. `tar` keeps hard links, and so does `rsync` with `-H`. A tool that does not, such as `cp -r`, writes the file again for each version of a Window that shows it: everything works once restored, and takes more disk.
+- Libraries grow with the photos and videos of people. A [limit on the disk](/concepts/cahuts/#limits) of each Cahut bounds them. Cahut refuses a file that would leave less than 1 GiB free on the server.
+
+The copy that an [update](/admin/updates/) makes before it changes anything holds the databases only: it is no backup.
 
 ## Update
 

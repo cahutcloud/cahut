@@ -3,7 +3,7 @@ title: The Cahut plugin for Claude
 description: Install the Cahut plugin in Claude Code, which connects your Cahut and gives Claude the skill to make Windows there, or upload the skill in the Claude apps.
 ---
 
-The Cahut plugin gives Claude two things: the connection to your Cahut over MCP, and a skill that teaches it to make Windows there. The skill carries the formats of documents, decks, dashboards and sites, the sandbox of Windows, sharing them, the skills of the Cahut and Knock first. Claude makes each Window in the style you ask for, with its CSS among its own files. Other AI clients find the same rules, shorter, in the instructions of the MCP server.
+The Cahut plugin gives Claude two things: the connection to your Cahut over MCP, and a skill that teaches it to make Windows there. The skill carries the formats of documents, decks, dashboards and sites, the sandbox of Windows, the photos and other files of its user, sharing Windows, the skills of the Cahut and Knock first. Claude makes each Window in the style you ask for, with its CSS among its own files. Other AI clients find the same rules, shorter, in the instructions of the MCP server.
 
 ## In Claude Code
 
@@ -46,7 +46,7 @@ The plugin lives in [`plugins/cahut`](https://github.com/cahutcloud/cahut/tree/m
 
 | File | What it is |
 | --- | --- |
-| `skills/cahut/SKILL.md` | The skill: how to make, publish, change and share a Window, and follow the skills of the Cahut |
+| `skills/cahut/SKILL.md` | The skill: how to make, publish, change and share a Window, place the files of its user in it, and follow the skills of the Cahut |
 | `skills/cahut/references/formats.md` | What makes a good document, deck, dashboard and site |
 | `.mcp.json` | The MCP server of your Cahut, at the domain you give |
 | `.claude-plugin/plugin.json` | The manifest, which asks for the domain |

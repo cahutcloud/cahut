@@ -326,6 +326,10 @@ export default {
 					{ area: 'Versions', text: 'Two versions kept per publication. Roll back in one gesture.' },
 					{ area: 'Search', text: 'Find any page, deck or dashboard of your Rooms by a word of it or a tag.' },
 					{
+						area: 'Files',
+						text: 'The photos, videos and PDFs of each Room, sent from the console, or from a phone at the link that the AI gives, and placed in pages by their names.',
+					},
+					{
 						area: 'Data',
 						text: 'A SQLite database for each page, on your server: polls, forms, petitions and trackers keep what their readers write.',
 					},
@@ -554,10 +558,14 @@ export default {
 					title: 'The skills of a Cahut',
 					text: 'Each Cahut keeps the skills of its team and of each person, such as its brand or the reminder of an invoice, which every AI connected to it can read, whatever the AI.',
 				},
+				{
+					title: 'The files of each Room',
+					text: 'Each Room keeps the photos, videos and PDFs that its people send, from the console or at the link that an AI gives. Cahut erases where photos and videos were taken, and AIs place the files in Windows by their names. An update of a Window gives only what changes.',
+				},
 			],
 			milestones: 'The milestones on GitHub',
 			todayTitle: 'What works today',
-			todayLead: 'Batches 0 to 12 are done, and the first version met the success criteria on a fresh server. In a Cahut, today:',
+			todayLead: 'Batches 0 to 13 are done, and the first version met the success criteria on a fresh server. In a Cahut, today:',
 			today: [
 				'One command that installs a Linux server, a first start in the browser, and daily updates from signed releases, with a rollback.',
 				'One service on a Linux server, holding one or more Cahuts, each at its own domain with its certificate, or at the IPv4 address of the server until it has one.',
@@ -568,6 +576,7 @@ export default {
 				'Windows published over MCP: documents, decks, dashboards and static sites, served in a sandbox that holds them to what their AI declares they load and call.',
 				'Two versions of each Window with a rollback, a trash, and an access: Room only, internal, with a Key or public, until a date.',
 				'Tags on Windows, and a search of their titles, descriptions, tags and pages, in the console and for AIs.',
+				'The files of each Room: photos, videos, PDFs and others, up to 500 MB each, sent from the console, or from a phone at the link that an AI gives. Cahut erases where photos and videos were taken, unless you keep the originals. An AI sees small previews of those it asks for, and places them in Windows by their names.',
 				'The data of each Window, in a SQLite database of its own on the server: polls, forms, petitions and trackers keep what their readers write, and the people of its Room and their AIs read and change it, with copies to go back to.',
 				'Reports of Windows, from anyone, without an account, and moderators who withdraw a Window with a reason for its Room, then reinstate it.',
 				'Knock first: what an AI cannot undo, or what changes what a person may do, waits for its person, who approves or declines it in the console.',

@@ -42,6 +42,7 @@ When a person approves their first AI on the [consent screen](#consent), the scr
 | Knocks | What your AIs asked that waits for you, with Approve and Decline, then what you answered and what expired; the navigation counts those that wait |
 | A Knock | Where the link of an AI leads: what it asks, the details of the call, when it expires, Approve and Decline, then what the call gave back |
 | A Room | Its address, ready to copy, and what it shows; its Windows, each with a preview, its tags, its access and the buttons **Manage** and **Share**, the one its address shows marked, the tags over them, which show only the Windows with one, and its trash folded under them, where a Window comes back with **Restore**; the people of a team Room. Owners add a person with **Add a person** and change their role or remove them with **Manage**; **Manage the Room** chooses what its address shows, its Windows or one of them, renames a team Room, changes its description, leaves it, and deletes it for good once its name is typed |
+| Files | The library of a Room, on its tab **Files**: a zone where you drop, paste or choose files, with **Keep the originals**; those on their way; then the photos, videos, PDFs and others as tiles, with a search of their names. A file opens in a panel, with the Windows that show it, a new name, **Replace** and **Delete**. See [Files](/concepts/files/) |
 | A Window | **Share**, which copies its permanent address or sends it by e-mail, to X, LinkedIn or Facebook, and creates [share links](/concepts/sharing/#share-links), or a link that opens it [once](/concepts/sharing/#share-once) for its author; its title, its description and its tags, which change without a new version; where it opens, at its address and at its permanent address, and its name in the address, which changes after a warning; its access, Only you for its author, its end date and its Key, which shows once, next to the address, ready to copy; its share links, with **Take back**; its two versions, with a button that goes back; what its AI declared it does; the trash, and deleting it for good from there |
 | Rooms | A new team Room, of which you become the owner |
 | Skills | The skills of the Cahut, your own, and the one that comes with Cahut, each with its description, its version, or **Read only** for the one that comes with Cahut, and its mark for every Window; **Write a skill** and **Import a zip** for your own; the page of a skill, with its `SKILL.md`, its files, its two versions, **Export** and **Delete**; and the line to paste in the instructions of an AI. See [Skills](/concepts/skills/) |
@@ -58,7 +59,7 @@ A change to what someone may do, such as adding a person to a Room, making a Win
 The same screens, and:
 
 - **People**: everyone in the Cahut, with their role and state, and their e-mail address when the Cahut sends e-mail. **New person** adds someone and gives their link. **Manage** opens what can change for a person, each with what it does: their e-mail address, making them an administrator or a member, a new link, disabling and enabling, and **Delete for good**, which deletes the person with the Rooms that are theirs alone and asks for their handle first. A change of role and disabling ask to confirm first. A disabled person cannot sign in, and their AIs stop at once. Under the table, a switch, **People delete their own account**, lets the people of the Cahut [delete their own account](#delete-your-account), or not; it applies at once.
-- **Rooms**: every Room of the Cahut, whose people they manage. They open the Windows of the Rooms they are in only.
+- **Rooms**: every Room of the Cahut, whose people they manage. They open the Windows and the files of the Rooms they are in only.
 - **Skills**: they write and import the skills of the Cahut, which every AI of every person reads; unfold **What AIs see**, the catalogue as AIs receive it; and mark up to three skills **For every Window**, on the page of each. They do not read the skills of others. See [Skills](/concepts/skills/).
 - **Logbook**: every entry of the Cahut, from people and from AIs.
 - **AIs and access**: the connected AIs and the tokens of others too, which they can disconnect and revoke.
@@ -112,12 +113,12 @@ Anyone deletes their own account under **Account**, at the foot of the page, wit
 **Delete my account** opens on what the deletion would take and what it would leave, before it asks for anything. What goes, for good and at once:
 
 - your account, your address, your sessions, this one included, your tokens, the AIs you connected, and your Knocks;
-- your personal Room, and each team Room whose only member you are, with the Windows of these Rooms, those in their trash included, and their versions, files and data. In an [individual Cahut](/concepts/cahuts/#collaborative-or-individual), every Room of yours is such a Room;
+- your personal Room, and each team Room whose only member you are, with the Windows of these Rooms, those in their trash included, their versions and their data, and the files of their libraries. In an [individual Cahut](/concepts/cahuts/#collaborative-or-individual), every Room of yours is such a Room;
 - the Windows you kept for yourself, [Only you](/concepts/access/#only-you), in the Rooms that stay: the Room does not see them.
 
 What stays:
 
-- a team Room that has another owner stays, without you. What you published in it stays, without an author, and so do your invitations and your share links, without your name;
+- a team Room that has another owner stays, without you. What you published in it stays, without an author, and so do the files that you sent to it, your invitations and your share links, without your name;
 - the Logbook keeps every entry of yours, with your handle as it was. Your handle becomes free.
 
 Two things stop the deletion, and the section says which:

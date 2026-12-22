@@ -40,12 +40,14 @@ These operations knock first when an AI calls them:
 | `update_window`, to give a public Window a new query that lets anyone change or delete rows of its data | Anyone who opens the Window could change or erase what its readers wrote |
 | `change_window_data`, to remove or rename a table, a column, an index, a view or a trigger | The pages that use it would break, and going back to the copy loses what readers wrote since |
 | `purge_window` | It deletes a Window in the trash for good |
-| `delete_room` | It deletes a team Room for good, with its Windows |
+| `delete_room` | It deletes a team Room for good, with its Windows and its library |
 | `delete_user` | It deletes a person for good, with their personal Room, the team Rooms they alone own, and the Windows of these Rooms |
 | `create_user`, `set_user_role`, `disable_user`, `enable_user` | They change who acts in the Cahut |
 | `set_user_email` | It decides where the links of a person go |
 | `add_room_member`, `set_room_member_role`, `remove_room_member` | They change who opens and publishes in a Room |
 | `set_ai_reach`, to widen what an AI reaches | It gives an AI more than its person granted |
+
+Some acts are for people only, and no Knock gives them to an AI: renaming, replacing or deleting the [files](/concepts/files/) that people sent to a Room, and writing a [skill](/concepts/skills/).
 
 A person who calls one of these operations in the console acts at once, after a confirmation. The [operations reference](/reference/operations/#knock-first) lists them too. Erasing backups, or changing where they go, will knock first when backups come.
 
@@ -69,9 +71,10 @@ What goes to the Logbook:
 - every call of an AI, reads included, whatever its outcome;
 - the call of an AI that knocks, as `knocked`, then, under the number of its Knock, its approval, as the call of the AI through the console (`api`), or its decline, as `deny_knock`;
 - every change made by the administrator or by a person, including those refused or failed;
+- each file sent to a Room, by a person or at the link of an AI, with its name and its size, and the names of the photos and videos that an AI saw in small;
 - every sign-in, under the person who signs in, refused ones included.
 
-The reads of the administrator and of people, such as `token list`, stay out of it, so that it stays readable. An administrator of the Cahut reads every entry; anyone else reads what they did and what their AIs did. A change and its entry are written in the same transaction: there is no change without its entry. The Logbook never holds a token, a password, or the contents of a file.
+The reads of the administrator and of people, such as `token list`, stay out of it, so that it stays readable. An administrator of the Cahut reads every entry; anyone else reads what they did and what their AIs did. A change and its entry are written in the same transaction: there is no change without its entry. The Logbook never holds a token, a password, a link where files are sent, or the contents of a file.
 
 ### Read the Logbook
 

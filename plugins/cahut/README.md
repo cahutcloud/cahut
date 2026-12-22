@@ -17,7 +17,7 @@ In the Claude apps, where skills are uploaded, each Cahut serves the skill alone
 
 ## What it holds
 
-- `skills/cahut/`: the skill, which Claude loads when you ask it to make or publish a Window: the formats, the declaration, the sandbox and Knock first.
+- `skills/cahut/`: the skill, which Claude loads when you ask it to make or publish a Window: the formats, the declaration, the sandbox, the photos and other files of its user, and Knock first.
 - `.mcp.json`: the MCP server of your Cahut, at the domain you give.
 
 ## License

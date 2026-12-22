@@ -66,6 +66,14 @@ TIME              OPERATION       WHO                                        VIA
 2026-10-21 14:02  publish_window  Claude Code (claude-code 2.1.307) for you  mcp  you/project-summary  ok
 ```
 
+To make a page with the photos of a folder, name the folder:
+
+```text
+Make a site with the photos of ~/Pictures/open-day, and publish it on Cahut.
+```
+
+Claude Code asks the Cahut for a link, sends the photos to your Room with `curl`, then places them in the Window. See [Files](/concepts/files/#from-a-terminal).
+
 [Publish a Window](/connect/publish/) says what the AI sends and the rules its files follow.
 
 ## With a personal token

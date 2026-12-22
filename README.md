@@ -119,6 +119,7 @@ Everything below works in the latest release.
 | Invitations | A Window sent by e-mail, to people of the Cahut or outside it, with a personal link in place of its Key |
 | Versions | Two versions kept per Window, a rollback in one gesture, and a trash |
 | Search | Find any page, deck or dashboard of your Rooms by a word of it or a tag |
+| Files | A library in each Room for the photos, videos and PDFs of its people, sent from the console, or at a link that the AI gives and that opens on a phone. Cahut erases where photos and videos were taken, and AIs place the files in Windows by their names |
 | Data | A SQLite database for each Window, on your server: polls, forms, petitions and trackers keep what their readers write |
 | Users and Rooms | The people of each Cahut and its admins, a personal Room for each person, team Rooms with owners and members |
 | Sign-in | Accounts of each Cahut, with a link by e-mail for a forgotten password |
@@ -283,7 +284,7 @@ Releases are static binaries for linux/amd64 and linux/arm64, built by GoRelease
 
 ## Where Cahut stands
 
-Batches 0 to 11 are done. On 27 October 2026, the first version met its five success criteria on a fresh Ubuntu server, with Claude and ChatGPT ([acceptance](docs/recette-v0.md), in French):
+Batches 0 to 13 are done. On 27 October 2026, the first version met its five success criteria on a fresh Ubuntu server, with Claude and ChatGPT ([acceptance](docs/recette-v0.md), in French):
 
 | Criterion | Threshold |
 | --- | --- |
