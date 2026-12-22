@@ -29,6 +29,7 @@ type fixture struct {
 	r       *operation.Registry
 	db      *store.DB
 	s       *Service
+	lib     *library.Service
 	olivier operation.Actor // Claude Code, acting for olivier
 	camille operation.Actor
 }
@@ -47,11 +48,12 @@ func setup(t *testing.T) *fixture {
 	room.Register(r)
 	data := windata.NewPool(windata.Options{})
 	t.Cleanup(data.Close)
-	s := NewService(filepath.Join(dir, "windows"), "https://cahut.test/", frameKey, data,
-		library.NewService(filepath.Join(dir, "library"), "https://cahut.test/", "https://cahut.test/console/", []byte("the key of a library in tests")))
+	lib := library.NewService(filepath.Join(dir, "library"), "https://cahut.test/", "https://cahut.test/console/", []byte("the key of a library in tests"))
+	lib.Register(r)
+	s := NewService(filepath.Join(dir, "windows"), "https://cahut.test/", frameKey, data, lib)
 	s.Register(r)
 
-	f := &fixture{r: r, db: db, s: s}
+	f := &fixture{r: r, db: db, s: s, lib: lib}
 	admin := operation.Actor{Kind: operation.Admin, Via: "cli"}
 	for _, handle := range []string{"olivier", "camille"} {
 		u, err := operation.Do(ctx, r, account.CreateUser, admin, account.CreateUserInput{Handle: handle, Name: handle})

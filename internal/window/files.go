@@ -15,6 +15,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"cahut.cloud/internal/disk"
+	"cahut.cloud/internal/library"
 	"cahut.cloud/internal/mediatype"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/skill"
@@ -23,7 +25,7 @@ import (
 // Limits of a publication.
 const (
 	MaxFiles = 500
-	MaxSize  = 32 << 20 // bytes, all files decoded
+	MaxSize  = 32 << 20 // bytes, all files decoded, but those of a library
 )
 
 // MaxContent is the most that get_window returns of the contents of files,
@@ -37,27 +39,56 @@ var errTooLarge = operation.Invalidf("files total more than %d MiB", MaxSize>>20
 type decoded struct {
 	path string
 	size int64
-	data []byte // nil for a file that is kept
+	data []byte // nil for a file that is kept, and for one of a library
 	kept bool   // the file stays as it is in the version before, which writeVersion links to
+
+	// For a file of a library, the id of what it holds; the uid of that,
+	// when the call places it; and the id of the file in its library, zero
+	// once it is deleted there.
+	content int64
+	uid     string
+	file    int64
 }
 
-// copier returns the bytes of the file of a skill that a file of a
-// publication copies with from_skill, and what the Logbook keeps of it.
-type copier func(ref string) ([]byte, string, error)
+// own returns the size of f as that of a Window counts it: a file of a
+// library, which the disk keeps once for all, weighs nothing there.
+func (f decoded) own() int64 {
+	if f.content != 0 {
+		return 0
+	}
+	return f.size
+}
 
-// fromSkills is the copier of the call c, which reads the skills that the
-// person it acts for reads. See docs/adr/0064-the-skills-of-a-cahut.md.
-func fromSkills(ctx context.Context, c *operation.Call) copier {
+// sources give the files that a publication names in place of giving their
+// contents.
+type sources struct {
+	// skill returns the bytes of the file of a skill that a file copies with
+	// from_skill, and what the Logbook keeps of it.
+	skill func(ref string) ([]byte, string, error)
+	// library returns the file of a library that a file shows with from_file.
+	library func(ref string) (library.Found, error)
+}
+
+// sourcesOf returns the sources of the call c, which reads the skills and
+// the libraries that the person it acts for reads.
+func sourcesOf(ctx context.Context, c *operation.Call) sources {
+	return sources{skill: fromSkills(ctx, c), library: fromLibraries(ctx, c)}
+}
+
+// fromSkills finds the files that a publication copies from skills. See
+// docs/adr/0064-the-skills-of-a-cahut.md.
+func fromSkills(ctx context.Context, c *operation.Call) func(ref string) ([]byte, string, error) {
 	return func(ref string) ([]byte, string, error) {
 		f, logged, err := skill.FileOf(ctx, c, ref)
 		return f.Content, logged, err
 	}
 }
 
-// decode checks the files of a publication and decodes their contents,
-// with from for those that copy a file of a skill. It returns too what the
+// decode checks the files of a publication and decodes their contents, with
+// from for those that copy a file of a skill or show one of a library. It
+// returns too their size, but that of the files of a library, and what the
 // Logbook keeps of the files copied.
-func decode(files []File, from copier) ([]decoded, int64, []string, error) {
+func decode(files []File, from sources) ([]decoded, int64, []string, error) {
 	if len(files) == 0 {
 		return nil, 0, nil, operation.Invalidf("files is empty: publish at least index.html")
 	}
@@ -74,7 +105,7 @@ func decode(files []File, from copier) ([]decoded, int64, []string, error) {
 // decodeFiles decodes the files that a call gives, as decode does, whether
 // or not they make a whole version. It stops at the limits of one, before
 // it holds more in memory.
-func decodeFiles(files []File, from copier) ([]decoded, int64, []string, error) {
+func decodeFiles(files []File, from sources) ([]decoded, int64, []string, error) {
 	if len(files) > MaxFiles {
 		return nil, 0, nil, tooManyFiles(len(files))
 	}
@@ -90,20 +121,32 @@ func decodeFiles(files []File, from copier) ([]decoded, int64, []string, error) 
 			return nil, 0, nil, operation.Invalidf("file %q appears twice", f.Path)
 		}
 		seen[f.Path] = true
+		given := 0
+		for _, source := range []string{f.Content, f.FromSkill, f.FromFile} {
+			if source != "" {
+				given++
+			}
+		}
+		if given != 1 {
+			return nil, 0, nil, operation.Invalidf("file %q: give one of content, from_skill and from_file", f.Path)
+		}
 
 		var data []byte
 		switch {
-		case f.FromSkill != "" && f.Content != "":
-			return nil, 0, nil, operation.Invalidf("file %q: give its content or from_skill, not both", f.Path)
+		case f.FromFile != "":
+			found, err := from.library(f.FromFile)
+			if err != nil {
+				return nil, 0, nil, fmt.Errorf("file %q: %w", f.Path, err)
+			}
+			out = append(out, decoded{path: f.Path, size: found.Size, content: found.Content, uid: found.UID, file: found.ID})
+			continue
 		case f.FromSkill != "":
 			var logged string
 			var err error
-			if data, logged, err = from(f.FromSkill); err != nil {
+			if data, logged, err = from.skill(f.FromSkill); err != nil {
 				return nil, 0, nil, fmt.Errorf("file %q: %w", f.Path, err)
 			}
 			copied = append(copied, logged)
-		case f.Content == "":
-			return nil, 0, nil, operation.Invalidf("file %q has no content: give its content, or from_skill to copy a file of a skill, such as charte-acme/assets/logo.svg", f.Path)
 		default:
 			switch f.Encoding {
 			case "", "utf-8", "utf8":
@@ -135,7 +178,7 @@ func checkWhole(files []decoded) error {
 	var size int64
 	paths := map[string]string{} // by lowercase path, so that no two files collide on a case-insensitive disk
 	for _, f := range files {
-		if size += f.size; size > MaxSize {
+		if size += f.own(); size > MaxSize {
 			return errTooLarge
 		}
 		key := strings.ToLower(f.path)
@@ -191,9 +234,11 @@ var linkFile = (*os.Root).Link
 // given id, whose folder must not exist yet. A file that is kept becomes a
 // link to that of the version from, which costs the disk nothing, or a copy
 // where the file system has no hard links. The writes go through an os.Root,
-// so that no path can leave the folder of the version.
+// so that no path can leave the folder of the version; the library places
+// its own files, at paths that checkPath accepted.
 //
-// Versions share the files that stay: no file changes once it is written.
+// Versions share the files that stay, and the library those that it places:
+// no file changes once it is written.
 func (s *Service) writeVersion(id int64, version, from int, files []decoded) error {
 	window := filepath.Dir(s.Dir(id, version))
 	if err := os.MkdirAll(window, 0o750); err != nil {
@@ -219,31 +264,48 @@ func (s *Service) writeVersion(id int64, version, from int, files []decoded) err
 				return err
 			}
 		}
-		if !f.kept {
-			if err := createFile(dir, f.path, bytes.NewReader(f.data)); err != nil {
-				return err
+		switch {
+		case f.kept:
+			err = keepFile(root, before, name, f)
+		case f.content != 0:
+			if err = s.files.Place(f.uid, f.size, filepath.Join(window, name, filepath.FromSlash(f.path))); err != nil {
+				err = fmt.Errorf("file %q: %w", f.path, err)
 			}
-			continue
+		default:
+			err = createFile(dir, f.path, bytes.NewReader(f.data))
 		}
-		old := path.Join(before, f.path)
-		if linkFile(root, old, path.Join(name, f.path)) == nil {
-			continue
-		}
-		if err := copyFile(root, old, dir, f.path); err != nil {
+		if err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// copyFile copies the file oldname of from to a new file of to.
-func copyFile(from *os.Root, oldname string, to *os.Root, newname string) error {
-	f, err := from.Open(oldname)
+// keepFile has the version to of a Window, whose folder is root, show the
+// file f as the version from does.
+func keepFile(root *os.Root, from, to string, f decoded) error {
+	old, kept := path.Join(from, f.path), path.Join(to, f.path)
+	if linkFile(root, old, kept) == nil {
+		return nil
+	}
+	// A file of a library may weigh far more than what a call may write, for
+	// which the disk was checked.
+	if f.content != 0 {
+		if err := disk.Check(root.Name(), f.size); err != nil {
+			return err
+		}
+	}
+	return copyFile(root, old, kept)
+}
+
+// copyFile copies the file oldname to a new file, newname, both in root.
+func copyFile(root *os.Root, oldname, newname string) error {
+	f, err := root.Open(oldname)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	return createFile(to, newname, f)
+	return createFile(root, newname, f)
 }
 
 // createFile writes what r holds to a new file of root. It fails when the
@@ -287,7 +349,8 @@ func listFiles(dir string) ([]FileInfo, error) {
 // readContents fills in the contents of the files at paths, among files,
 // which listFiles gave for dir: text as UTF-8, anything else in base64.
 // Without paths, it fills in those of every text file, and leaves the others
-// as they are.
+// as they are. It gives the content of no file of a library, however it is
+// asked for: files say which they are.
 func readContents(dir string, files []FileInfo, paths []string) error {
 	held := make(map[string]*FileInfo, len(files))
 	for i := range files {
@@ -299,11 +362,13 @@ func readContents(dir string, files []FileInfo, paths []string) error {
 		if !ok {
 			return operation.NotFoundf("the Window has no file %q", p)
 		}
-		asked[p] = f
+		if !f.Library {
+			asked[p] = f
+		}
 	}
 	if len(paths) == 0 {
 		for p, f := range held {
-			if mediatype.IsText(f.Type) {
+			if mediatype.IsText(f.Type) && !f.Library {
 				asked[p] = f
 			}
 		}

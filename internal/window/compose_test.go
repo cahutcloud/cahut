@@ -47,6 +47,17 @@ func publishFiles(t *testing.T, f *fixture, files map[string]string) int64 {
 	return id
 }
 
+// compose composes a version, as an update does in its transaction.
+func (f *fixture) compose(id int64, version int, files []File, edits []Edit, remove []string, from sources) (composed, error) {
+	ctx := context.Background()
+	tx, err := f.db.Read.BeginTx(ctx, nil)
+	if err != nil {
+		return composed{}, err
+	}
+	defer tx.Rollback() //nolint:errcheck // it only reads
+	return f.s.compose(ctx, tx, id, version, files, edits, remove, from)
+}
+
 // onDisk returns the content of every file of a version, by path.
 func onDisk(t *testing.T, s *Service, id int64, version int) map[string]string {
 	t.Helper()
@@ -152,7 +163,7 @@ func TestCompose(t *testing.T) {
 	version := 1
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			got, err := f.s.compose(id, 1, tt.files, tt.edits, tt.remove, nil)
+			got, err := f.compose(id, 1, tt.files, tt.edits, tt.remove, sources{})
 			if tt.refused != "" {
 				if !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), tt.refused) {
 					t.Fatalf("err = %v, want ErrInvalid with %q", err, tt.refused)
@@ -207,7 +218,7 @@ func TestCompose(t *testing.T) {
 func TestComposeEditsTextOnly(t *testing.T) {
 	f := setup(t)
 	id := publishFiles(t, f, map[string]string{"index.html": "<p>caf\xe9 Q3</p>"})
-	_, err := f.s.compose(id, 1, nil, []Edit{{Path: "index.html", Find: "Q3", Replace: "Q4"}}, nil, nil)
+	_, err := f.compose(id, 1, nil, []Edit{{Path: "index.html", Find: "Q3", Replace: "Q4"}}, nil, sources{})
 	if want := `edit 1: "index.html" is not a text file: give it whole in files`; !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want ErrInvalid with %q", err, want)
 	}
@@ -223,10 +234,10 @@ func TestComposeBoundsWhatEditsSearch(t *testing.T) {
 	// four bytes more.
 	edits := slices.Repeat([]Edit{{Path: "index.html", Find: "<h1>Q3", Replace: "<h1>Q3"}}, 8)
 	edits = append(edits, Edit{Path: "a.css", Find: "p", Replace: "b"})
-	if _, err := f.s.compose(id, 1, nil, edits, nil, nil); err != nil {
+	if _, err := f.compose(id, 1, nil, edits, nil, sources{}); err != nil {
 		t.Errorf("edits that search 248 MiB: %v", err)
 	}
-	_, err := f.s.compose(id, 1, nil, append(edits, edits[0]), nil, nil)
+	_, err := f.compose(id, 1, nil, append(edits, edits[0]), nil, sources{})
 	want := `edit 10: the edits of this call search more than 256 MiB in all: give "index.html" whole in files`
 	if !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want ErrInvalid with %q", err, want)
@@ -243,7 +254,7 @@ func TestComposeBoundsWhatEditsMake(t *testing.T) {
 	grow := Edit{Path: "index.html", Find: "x", Replace: long, All: true} // to 40 MiB
 	shrink := Edit{Path: "index.html", Find: long, Replace: "z", All: true}
 
-	v, err := f.s.compose(id, 1, nil, []Edit{grow, shrink}, nil, nil)
+	v, err := f.compose(id, 1, nil, []Edit{grow, shrink}, nil, sources{})
 	if err != nil || v.size != 1<<10 || string(v.files[0].data) != strings.Repeat("z", 1<<10) {
 		t.Errorf("a page that grows, then shrinks: %d bytes, %v", v.size, err)
 	}
@@ -253,7 +264,7 @@ func TestComposeBoundsWhatEditsMake(t *testing.T) {
 		"edit 2: with this change the files total more than 64 MiB, and a Window holds 32 MiB at most": {
 			{Path: "index.html", Find: "x", Replace: "x", All: true}, fill},
 	} {
-		if _, err := f.s.compose(id, 1, nil, edits, nil, nil); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), want) {
+		if _, err := f.compose(id, 1, nil, edits, nil, sources{}); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), want) {
 			t.Errorf("err = %v, want ErrInvalid with %q", err, want)
 		}
 	}
@@ -265,7 +276,7 @@ func TestComposeCopiesFromSkills(t *testing.T) {
 	f := setup(t)
 	id := publishFiles(t, f, map[string]string{"index.html": composePage})
 	from := func(ref string) ([]byte, string, error) { return []byte("<svg/>"), "logged " + ref, nil }
-	got, err := f.s.compose(id, 1, []File{{Path: "logo.svg", FromSkill: "charte-acme/logo.svg"}}, nil, nil, from)
+	got, err := f.compose(id, 1, []File{{Path: "logo.svg", FromSkill: "charte-acme/logo.svg"}}, nil, nil, sources{skill: from})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +305,7 @@ func TestUpdateLinksTheFilesThatStay(t *testing.T) {
 	before := map[string]string{"index.html": composePage, "img/a.png": composeImage}
 	after := map[string]string{"index.html": "<h1>Q4</h1>", "img/a.png": composeImage}
 	id := publishFiles(t, f, before)
-	v, err := f.s.compose(id, 1, []File{{Path: "index.html", Content: "<h1>Q4</h1>"}}, nil, nil, nil)
+	v, err := f.compose(id, 1, []File{{Path: "index.html", Content: "<h1>Q4</h1>"}}, nil, nil, sources{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +337,7 @@ func TestUpdateCopiesWithoutLinks(t *testing.T) {
 	f := setup(t)
 	before := map[string]string{"index.html": composePage, "img/a.png": composeImage}
 	id := publishFiles(t, f, before)
-	v, err := f.s.compose(id, 1, nil, nil, nil, nil)
+	v, err := f.compose(id, 1, nil, nil, nil, sources{})
 	if err != nil {
 		t.Fatal(err)
 	}

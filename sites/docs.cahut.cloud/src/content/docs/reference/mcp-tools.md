@@ -2245,6 +2245,8 @@ Title: Describe a Window. Annotations: `readOnlyHint: true`, `destructiveHint: f
 | `files[].type` | string | yes | media type |
 | `files[].content` | string | no |  |
 | `files[].encoding` | string | no | utf-8 or base64 |
+| `files[].from_file` | string | no | for a file of a library that you read, its reference, as from_file takes it; absent once it is deleted there |
+| `files[].library` | boolean | no | the file comes from the library of a Room: its content is not given, and edits do not change it |
 | `id` | string | yes | the Window's id, which never changes: name the Window by it to find it whatever its name |
 | `kind` | string | yes |  |
 | `links` | array of objects or null | yes | its share links, the latest first, without the links themselves |
@@ -2263,7 +2265,7 @@ Title: Describe a Window. Annotations: `readOnlyHint: true`, `destructiveHint: f
 | `permanent_url` | string | yes | the Window's permanent address, which sends whoever may open the Window to its address, whatever its name: the link that lasts |
 | `room` | string | yes | the name of its Room, the part of its address before its name |
 | `share_links` | integer | yes | how many share links open the Window to someone new, besides its access |
-| `size` | integer | yes | total size of the files of the current version, in bytes |
+| `size` | integer | yes | total size of the files of the current version, in bytes, those of a library left out |
 | `tags` | array of strings or null | yes | its tags, in order, which help find it among many |
 | `title` | string | yes |  |
 | `updated_at` | string | yes |  |
@@ -2275,7 +2277,7 @@ Title: Describe a Window. Annotations: `readOnlyHint: true`, `destructiveHint: f
 | `versions[].number` | integer | yes |  |
 | `versions[].published_at` | string | yes |  |
 | `versions[].published_by` | string | yes | handle of the person it was published for, empty once that person is deleted |
-| `versions[].size` | integer | yes | total size of its files, in bytes |
+| `versions[].size` | integer | yes | total size of its files, in bytes, those of a library left out |
 | `access_ends_at` | string or null | no | when the access ends, after which the Window opens to its Room only; absent when it does not end |
 | `data` | object or null | no | its database, when its declaration keeps data: its tables, their columns and rows counted, and its copies |
 | `data.copies` | array of objects or null | yes | the copies that rollback_window_data goes back to, the latest first |
@@ -2594,6 +2596,14 @@ Title: Describe a Window. Annotations: `readOnlyHint: true`, `destructiveHint: f
             "description": "utf-8 or base64",
             "type": "string"
           },
+          "from_file": {
+            "description": "for a file of a library that you read, its reference, as from_file takes it; absent once it is deleted there",
+            "type": "string"
+          },
+          "library": {
+            "description": "the file comes from the library of a Room: its content is not given, and edits do not change it",
+            "type": "boolean"
+          },
           "path": {
             "type": "string"
           },
@@ -2712,7 +2722,7 @@ Title: Describe a Window. Annotations: `readOnlyHint: true`, `destructiveHint: f
       "type": "integer"
     },
     "size": {
-      "description": "total size of the files of the current version, in bytes",
+      "description": "total size of the files of the current version, in bytes, those of a library left out",
       "type": "integer"
     },
     "tags": {
@@ -2769,7 +2779,7 @@ Title: Describe a Window. Annotations: `readOnlyHint: true`, `destructiveHint: f
             "type": "string"
           },
           "size": {
-            "description": "total size of its files, in bytes",
+            "description": "total size of its files, in bytes, those of a library left out",
             "type": "integer"
           }
         },
@@ -3688,7 +3698,7 @@ Title: List and search Windows. Annotations: `readOnlyHint: true`, `destructiveH
 | `windows[].name` | string | yes | the Window's name, last part of its address |
 | `windows[].permanent_url` | string | yes | the Window's permanent address, which sends whoever may open the Window to its address, whatever its name: the link that lasts |
 | `windows[].room` | string | yes | the name of its Room, the part of its address before its name |
-| `windows[].size` | integer | yes | total size of the files of the current version, in bytes |
+| `windows[].size` | integer | yes | total size of the files of the current version, in bytes, those of a library left out |
 | `windows[].tags` | array of strings or null | yes | its tags, in order, which help find it among many |
 | `windows[].title` | string | yes |  |
 | `windows[].updated_at` | string | yes |  |
@@ -3880,7 +3890,7 @@ Title: List and search Windows. Annotations: `readOnlyHint: true`, `destructiveH
             "type": "string"
           },
           "size": {
-            "description": "total size of the files of the current version, in bytes",
+            "description": "total size of the files of the current version, in bytes, those of a library left out",
             "type": "integer"
           },
           "tags": {
@@ -3995,8 +4005,9 @@ Title: Publish a Window. Annotations: `readOnlyHint: false`, `destructiveHint: f
 | `declaration.origins` | array of strings or null | no | every origin the pages load anything from or call, in the browser of their readers, such as https://cdn.jsdelivr.net or https://fonts.gstatic.com; https://\*.example.com for the subdomains of example.com. The files of the Window need none, nor do the blob: and data: URLs that the pages make |
 | `files` | array of objects or null | yes | the files of the Window; index.html at the root is the page that opens. Link them with relative paths, such as css/deck.css |
 | `files[].path` | string | yes | relative path with / as separator, such as index.html or img/logo.svg |
-| `files[].content` | string | no | what the file holds, unless from_skill gives it |
+| `files[].content` | string | no | what the file holds, unless from_skill or from_file gives it |
 | `files[].encoding` | string | no | utf-8 (the default) or base64, for binary files |
+| `files[].from_file` | string | no | a file of a Room to show here in place of content, as list_files names it, such as marketing/team.jpg |
 | `files[].from_skill` | string | no | a file of a skill to copy here in place of content, such as charte-acme/assets/logo.svg |
 | `kind` | string | yes | one of document, deck, dashboard or site |
 | `title` | string | yes | title of the Window, also used in its address |
@@ -4131,11 +4142,15 @@ Title: Publish a Window. Annotations: `readOnlyHint: false`, `destructiveHint: f
         "additionalProperties": false,
         "properties": {
           "content": {
-            "description": "what the file holds, unless from_skill gives it",
+            "description": "what the file holds, unless from_skill or from_file gives it",
             "type": "string"
           },
           "encoding": {
             "description": "utf-8 (the default) or base64, for binary files",
+            "type": "string"
+          },
+          "from_file": {
+            "description": "a file of a Room to show here in place of content, as list_files names it, such as marketing/team.jpg",
             "type": "string"
           },
           "from_skill": {
@@ -4219,7 +4234,7 @@ Title: Publish a Window. Annotations: `readOnlyHint: false`, `destructiveHint: f
 | `name` | string | yes | the Window's name, last part of its address |
 | `permanent_url` | string | yes | the Window's permanent address, which sends whoever may open the Window to its address, whatever its name: the link that lasts |
 | `room` | string | yes | the name of its Room, the part of its address before its name |
-| `size` | integer | yes | total size of the files of the current version, in bytes |
+| `size` | integer | yes | total size of the files of the current version, in bytes, those of a library left out |
 | `tags` | array of strings or null | yes | its tags, in order, which help find it among many |
 | `title` | string | yes |  |
 | `updated_at` | string | yes |  |
@@ -4407,7 +4422,7 @@ Title: Publish a Window. Annotations: `readOnlyHint: false`, `destructiveHint: f
       "type": "string"
     },
     "size": {
-      "description": "total size of the files of the current version, in bytes",
+      "description": "total size of the files of the current version, in bytes, those of a library left out",
       "type": "integer"
     },
     "tags": {
@@ -4538,7 +4553,7 @@ Title: Delete a Window for good. Annotations: `readOnlyHint: false`, `destructiv
 | `name` | string | yes | the Window's name, last part of its address |
 | `permanent_url` | string | yes | the Window's permanent address, which sends whoever may open the Window to its address, whatever its name: the link that lasts |
 | `room` | string | yes | the name of its Room, the part of its address before its name |
-| `size` | integer | yes | total size of the files of the current version, in bytes |
+| `size` | integer | yes | total size of the files of the current version, in bytes, those of a library left out |
 | `tags` | array of strings or null | yes | its tags, in order, which help find it among many |
 | `title` | string | yes |  |
 | `updated_at` | string | yes |  |
@@ -4726,7 +4741,7 @@ Title: Delete a Window for good. Annotations: `readOnlyHint: false`, `destructiv
       "type": "string"
     },
     "size": {
-      "description": "total size of the files of the current version, in bytes",
+      "description": "total size of the files of the current version, in bytes, those of a library left out",
       "type": "integer"
     },
     "tags": {
@@ -5114,7 +5129,7 @@ Title: Rename a Window in its address. Annotations: `readOnlyHint: false`, `dest
 | `name` | string | yes | the Window's name, last part of its address |
 | `permanent_url` | string | yes | the Window's permanent address, which sends whoever may open the Window to its address, whatever its name: the link that lasts |
 | `room` | string | yes | the name of its Room, the part of its address before its name |
-| `size` | integer | yes | total size of the files of the current version, in bytes |
+| `size` | integer | yes | total size of the files of the current version, in bytes, those of a library left out |
 | `tags` | array of strings or null | yes | its tags, in order, which help find it among many |
 | `title` | string | yes |  |
 | `updated_at` | string | yes |  |
@@ -5302,7 +5317,7 @@ Title: Rename a Window in its address. Annotations: `readOnlyHint: false`, `dest
       "type": "string"
     },
     "size": {
-      "description": "total size of the files of the current version, in bytes",
+      "description": "total size of the files of the current version, in bytes, those of a library left out",
       "type": "integer"
     },
     "tags": {
@@ -5431,7 +5446,7 @@ Title: Restore a Window. Annotations: `readOnlyHint: false`, `destructiveHint: f
 | `name` | string | yes | the Window's name, last part of its address |
 | `permanent_url` | string | yes | the Window's permanent address, which sends whoever may open the Window to its address, whatever its name: the link that lasts |
 | `room` | string | yes | the name of its Room, the part of its address before its name |
-| `size` | integer | yes | total size of the files of the current version, in bytes |
+| `size` | integer | yes | total size of the files of the current version, in bytes, those of a library left out |
 | `tags` | array of strings or null | yes | its tags, in order, which help find it among many |
 | `title` | string | yes |  |
 | `updated_at` | string | yes |  |
@@ -5619,7 +5634,7 @@ Title: Restore a Window. Annotations: `readOnlyHint: false`, `destructiveHint: f
       "type": "string"
     },
     "size": {
-      "description": "total size of the files of the current version, in bytes",
+      "description": "total size of the files of the current version, in bytes, those of a library left out",
       "type": "integer"
     },
     "tags": {
@@ -5772,7 +5787,7 @@ Title: Retitle, describe and tag a Window. Annotations: `readOnlyHint: false`, `
 | `name` | string | yes | the Window's name, last part of its address |
 | `permanent_url` | string | yes | the Window's permanent address, which sends whoever may open the Window to its address, whatever its name: the link that lasts |
 | `room` | string | yes | the name of its Room, the part of its address before its name |
-| `size` | integer | yes | total size of the files of the current version, in bytes |
+| `size` | integer | yes | total size of the files of the current version, in bytes, those of a library left out |
 | `tags` | array of strings or null | yes | its tags, in order, which help find it among many |
 | `title` | string | yes |  |
 | `updated_at` | string | yes |  |
@@ -5960,7 +5975,7 @@ Title: Retitle, describe and tag a Window. Annotations: `readOnlyHint: false`, `
       "type": "string"
     },
     "size": {
-      "description": "total size of the files of the current version, in bytes",
+      "description": "total size of the files of the current version, in bytes, those of a library left out",
       "type": "integer"
     },
     "tags": {
@@ -6308,7 +6323,7 @@ Title: Roll back a Window. Annotations: `readOnlyHint: false`, `destructiveHint:
 | `name` | string | yes | the Window's name, last part of its address |
 | `permanent_url` | string | yes | the Window's permanent address, which sends whoever may open the Window to its address, whatever its name: the link that lasts |
 | `room` | string | yes | the name of its Room, the part of its address before its name |
-| `size` | integer | yes | total size of the files of the current version, in bytes |
+| `size` | integer | yes | total size of the files of the current version, in bytes, those of a library left out |
 | `tags` | array of strings or null | yes | its tags, in order, which help find it among many |
 | `title` | string | yes |  |
 | `updated_at` | string | yes |  |
@@ -6496,7 +6511,7 @@ Title: Roll back a Window. Annotations: `readOnlyHint: false`, `destructiveHint:
       "type": "string"
     },
     "size": {
-      "description": "total size of the files of the current version, in bytes",
+      "description": "total size of the files of the current version, in bytes, those of a library left out",
       "type": "integer"
     },
     "tags": {
@@ -7421,7 +7436,7 @@ Title: Set who opens a Window. Annotations: `readOnlyHint: false`, `destructiveH
 | `name` | string | yes | the Window's name, last part of its address |
 | `permanent_url` | string | yes | the Window's permanent address, which sends whoever may open the Window to its address, whatever its name: the link that lasts |
 | `room` | string | yes | the name of its Room, the part of its address before its name |
-| `size` | integer | yes | total size of the files of the current version, in bytes |
+| `size` | integer | yes | total size of the files of the current version, in bytes, those of a library left out |
 | `tags` | array of strings or null | yes | its tags, in order, which help find it among many |
 | `title` | string | yes |  |
 | `updated_at` | string | yes |  |
@@ -7614,7 +7629,7 @@ Title: Set who opens a Window. Annotations: `readOnlyHint: false`, `destructiveH
       "type": "string"
     },
     "size": {
-      "description": "total size of the files of the current version, in bytes",
+      "description": "total size of the files of the current version, in bytes, those of a library left out",
       "type": "integer"
     },
     "tags": {
@@ -7743,7 +7758,7 @@ Title: Put a Window in the trash. Annotations: `readOnlyHint: false`, `destructi
 | `name` | string | yes | the Window's name, last part of its address |
 | `permanent_url` | string | yes | the Window's permanent address, which sends whoever may open the Window to its address, whatever its name: the link that lasts |
 | `room` | string | yes | the name of its Room, the part of its address before its name |
-| `size` | integer | yes | total size of the files of the current version, in bytes |
+| `size` | integer | yes | total size of the files of the current version, in bytes, those of a library left out |
 | `tags` | array of strings or null | yes | its tags, in order, which help find it among many |
 | `title` | string | yes |  |
 | `updated_at` | string | yes |  |
@@ -7931,7 +7946,7 @@ Title: Put a Window in the trash. Annotations: `readOnlyHint: false`, `destructi
       "type": "string"
     },
     "size": {
-      "description": "total size of the files of the current version, in bytes",
+      "description": "total size of the files of the current version, in bytes, those of a library left out",
       "type": "integer"
     },
     "tags": {
@@ -8204,8 +8219,9 @@ Title: Update a Window. Annotations: `readOnlyHint: false`, `destructiveHint: tr
 | `edits[].replace` | string | no | the text that takes its place; without it, the text goes |
 | `files` | array of objects or null | no | files to add or replace, as for publish_window; the others stay |
 | `files[].path` | string | yes | relative path with / as separator, such as index.html or img/logo.svg |
-| `files[].content` | string | no | what the file holds, unless from_skill gives it |
+| `files[].content` | string | no | what the file holds, unless from_skill or from_file gives it |
 | `files[].encoding` | string | no | utf-8 (the default) or base64, for binary files |
+| `files[].from_file` | string | no | a file of a Room to show here in place of content, as list_files names it, such as marketing/team.jpg |
 | `files[].from_skill` | string | no | a file of a skill to copy here in place of content, such as charte-acme/assets/logo.svg |
 | `follows` | array of strings or null | no | the skills of this Cahut that the Window follows, as for publish_window |
 | `remove` | array of strings or null | no | paths of files to take away |
@@ -8366,11 +8382,15 @@ Title: Update a Window. Annotations: `readOnlyHint: false`, `destructiveHint: tr
         "additionalProperties": false,
         "properties": {
           "content": {
-            "description": "what the file holds, unless from_skill gives it",
+            "description": "what the file holds, unless from_skill or from_file gives it",
             "type": "string"
           },
           "encoding": {
             "description": "utf-8 (the default) or base64, for binary files",
+            "type": "string"
+          },
+          "from_file": {
+            "description": "a file of a Room to show here in place of content, as list_files names it, such as marketing/team.jpg",
             "type": "string"
           },
           "from_skill": {
@@ -8443,7 +8463,7 @@ Title: Update a Window. Annotations: `readOnlyHint: false`, `destructiveHint: tr
 | `name` | string | yes | the Window's name, last part of its address |
 | `permanent_url` | string | yes | the Window's permanent address, which sends whoever may open the Window to its address, whatever its name: the link that lasts |
 | `room` | string | yes | the name of its Room, the part of its address before its name |
-| `size` | integer | yes | total size of the files of the current version, in bytes |
+| `size` | integer | yes | total size of the files of the current version, in bytes, those of a library left out |
 | `tags` | array of strings or null | yes | its tags, in order, which help find it among many |
 | `title` | string | yes |  |
 | `updated_at` | string | yes |  |
@@ -8631,7 +8651,7 @@ Title: Update a Window. Annotations: `readOnlyHint: false`, `destructiveHint: tr
       "type": "string"
     },
     "size": {
-      "description": "total size of the files of the current version, in bytes",
+      "description": "total size of the files of the current version, in bytes, those of a library left out",
       "type": "integer"
     },
     "tags": {

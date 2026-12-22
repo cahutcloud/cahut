@@ -63,7 +63,7 @@ export interface AccessSet {
   version: number;
   /** the number of the version that rollback_window goes back to; absent when there is none */
   previous_version?: number;
-  /** total size of the files of the current version, in bytes */
+  /** total size of the files of the current version, in bytes, those of a library left out */
   size: number;
   file_count: number;
   /** handle of the person it was first published for, empty once that person is deleted */
@@ -525,6 +525,8 @@ export interface DeletedFile {
   file: string;
   /** whether its space is free again: false while a Window shows it, which keeps it */
   freed: boolean;
+  /** the Windows that show it, and keep it */
+  windows?: string[];
 }
 
 export interface DeletedRoom {
@@ -2223,7 +2225,7 @@ export interface Version {
   number: number;
   /** whether readers see this version */
   current: boolean;
-  /** total size of its files, in bytes */
+  /** total size of its files, in bytes, those of a library left out */
   size: number;
   file_count: number;
   /** handle of the person it was published for, empty once that person is deleted */
@@ -2257,7 +2259,7 @@ export interface Window {
   version: number;
   /** the number of the version that rollback_window goes back to; absent when there is none */
   previous_version?: number;
-  /** total size of the files of the current version, in bytes */
+  /** total size of the files of the current version, in bytes, those of a library left out */
   size: number;
   file_count: number;
   /** handle of the person it was first published for, empty once that person is deleted */
@@ -2299,7 +2301,7 @@ export interface WindowDetail {
   version: number;
   /** the number of the version that rollback_window goes back to; absent when there is none */
   previous_version?: number;
-  /** total size of the files of the current version, in bytes */
+  /** total size of the files of the current version, in bytes, those of a library left out */
   size: number;
   file_count: number;
   /** handle of the person it was first published for, empty once that person is deleted */
@@ -2333,12 +2335,14 @@ export interface WindowDetail {
 export interface WindowFile {
   /** relative path with / as separator, such as index.html or img/logo.svg */
   path: string;
-  /** what the file holds, unless from_skill gives it */
+  /** what the file holds, unless from_skill or from_file gives it */
   content?: string;
   /** utf-8 (the default) or base64, for binary files */
   encoding?: string;
   /** a file of a skill to copy here in place of content, such as charte-acme/assets/logo.svg */
   from_skill?: string;
+  /** a file of a Room to show here in place of content, as list_files names it, such as marketing/team.jpg */
+  from_file?: string;
 }
 
 export interface WindowFileInfo {
@@ -2349,6 +2353,10 @@ export interface WindowFileInfo {
   content?: string;
   /** utf-8 or base64 */
   encoding?: string;
+  /** the file comes from the library of a Room: its content is not given, and edits do not change it */
+  library?: boolean;
+  /** for a file of a library that you read, its reference, as from_file takes it; absent once it is deleted there */
+  from_file?: string;
 }
 
 export interface WindowGetInput {

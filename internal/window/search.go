@@ -40,11 +40,12 @@ func isPage(p string) bool {
 	return false
 }
 
-// pagesOf returns the HTML pages among files.
+// pagesOf returns the HTML pages among files, but those of a library: their
+// contents, which may be of any size, are never read.
 func pagesOf(files []decoded) []decoded {
 	var pages []decoded
 	for _, f := range files {
-		if isPage(f.path) {
+		if isPage(f.path) && f.content == 0 {
 			pages = append(pages, f)
 		}
 	}

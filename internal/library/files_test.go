@@ -599,7 +599,7 @@ func TestDeleteAFileThatAWindowShows(t *testing.T) {
 	f.shown(t, shown)
 	for name, freed := range map[string]bool{"equipe.jpg": false, "tour.jpg": true} {
 		got, err := invoke[DeletedFile](f, f.olivier, "delete_file", DeleteFileInput{File: "olivier/" + strings.ToUpper(name)})
-		if err != nil || got != (DeletedFile{File: "olivier/" + name, Freed: freed}) {
+		if err != nil || got.File != "olivier/"+name || got.Freed != freed {
 			t.Errorf("delete_file %s = %+v, %v, want freed %t", name, got, err, freed)
 		}
 		_, err = invoke[DeletedFile](f, f.olivier, "delete_file", DeleteFileInput{File: "olivier/" + name})

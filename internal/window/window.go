@@ -60,9 +60,11 @@ type Service struct {
 // Window addresses under base, the address of the Cahut with its final
 // slash, or none when base is empty, and signs the frames of previews with
 // frameKey, runs the SQL of their databases with data, and shows the files
-// of the libraries that files keeps.
+// of the libraries that files keeps, which it tells where they are shown.
 func NewService(dir, base string, frameKey []byte, data *windata.Pool, files *library.Service) *Service {
-	return &Service{dir: dir, base: base, frameKey: frameKey, data: data, files: files}
+	s := &Service{dir: dir, base: base, frameKey: frameKey, data: data, files: files}
+	files.SetShown(s.shown)
+	return s
 }
 
 // PermanentPrefix starts the path of the permanent address of every
@@ -310,7 +312,7 @@ type Window struct {
 	Room         string    `json:"room" jsonschema:"the name of its Room, the part of its address before its name"`
 	Version      int       `json:"version" jsonschema:"the number of the version that readers see"`
 	Previous     int       `json:"previous_version,omitempty" jsonschema:"the number of the version that rollback_window goes back to; absent when there is none"`
-	Size         int64     `json:"size" jsonschema:"total size of the files of the current version, in bytes"`
+	Size         int64     `json:"size" jsonschema:"total size of the files of the current version, in bytes, those of a library left out"`
 	FileCount    int       `json:"file_count"`
 	CreatedBy    string    `json:"created_by" jsonschema:"handle of the person it was first published for, empty once that person is deleted"`
 	CreatedAt    time.Time `json:"created_at"`
@@ -350,9 +352,10 @@ type PublishInput struct {
 // File is a file of a publication.
 type File struct {
 	Path      string `json:"path" jsonschema:"relative path with / as separator, such as index.html or img/logo.svg"`
-	Content   string `json:"content,omitempty" jsonschema:"what the file holds, unless from_skill gives it"`
+	Content   string `json:"content,omitempty" jsonschema:"what the file holds, unless from_skill or from_file gives it"`
 	Encoding  string `json:"encoding,omitempty" jsonschema:"utf-8 (the default) or base64, for binary files"`
 	FromSkill string `json:"from_skill,omitempty" jsonschema:"a file of a skill to copy here in place of content, such as charte-acme/assets/logo.svg"`
+	FromFile  string `json:"from_file,omitempty" jsonschema:"a file of a Room to show here in place of content, as list_files names it, such as marketing/team.jpg"`
 }
 
 func (s *Service) publish(ctx context.Context, c *operation.Call, in PublishInput) (Window, error) {
@@ -383,7 +386,7 @@ func (s *Service) publish(ctx context.Context, c *operation.Call, in PublishInpu
 	if access != AccessRoom && access != AccessAuthor {
 		return Window{}, operation.Invalidf("access %q: publish for the Room, room, or for yourself alone, author; set_window_access opens the Window to more", in.Access)
 	}
-	files, size, copied, err := decode(in.Files, fromSkills(ctx, c))
+	files, size, copied, err := decode(in.Files, sourcesOf(ctx, c))
 	if err != nil {
 		return Window{}, err
 	}
@@ -448,7 +451,7 @@ func (s *Service) publish(ctx context.Context, c *operation.Call, in PublishInpu
 			return Window{}, err
 		}
 	}
-	if err := insertVersion(ctx, c, id, w, textOf(pagesOf(files))); err != nil {
+	if err := insertVersion(ctx, c, id, w, files, textOf(pagesOf(files))); err != nil {
 		return Window{}, err
 	}
 	if err := setTags(ctx, c.Tx, id, w.Tags); err != nil {
@@ -457,7 +460,7 @@ func (s *Service) publish(ctx context.Context, c *operation.Call, in PublishInpu
 	if err := reindex(ctx, c.Tx, id); err != nil {
 		return Window{}, err
 	}
-	detail := fmt.Sprintf("%s %q, id %s, %d files, %d bytes; %s", w.Kind, w.Title, w.ID, w.FileCount, w.Size, w.Declaration)
+	detail := fmt.Sprintf("%s %q, id %s, %d files, %d bytes%s; %s", w.Kind, w.Title, w.ID, w.FileCount, w.Size, placedDetail(files), w.Declaration)
 	if len(w.Tags) > 0 {
 		detail += "; " + tagsDetail(w.Tags)
 	}
@@ -516,12 +519,13 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 	}
 	// After a rollback, the current version is not the latest.
 	from := w.Version
-	v, err := s.compose(w.id, from, in.Files, in.Edits, in.Remove, fromSkills(ctx, c))
+	v, err := s.compose(ctx, c.Tx, w.id, from, in.Files, in.Edits, in.Remove, sourcesOf(ctx, c))
 	if err != nil {
 		return Window{}, err
 	}
 	// Where the disk has no hard links, the copies of the files that stay
-	// take room too: MaxSize at most, which disk.MinFreeSpace covers.
+	// take room too: MaxSize at most, which disk.MinFreeSpace covers, and
+	// those of a library, for which writeVersion checks the disk.
 	if err := disk.Check(s.dir, v.written); err != nil {
 		return Window{}, err
 	}
@@ -559,15 +563,15 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 	// The current version becomes the previous one, and the previous one
 	// goes, files included, once the call has succeeded.
 	dropped := w.Previous
-	var droppedSize int64
+	var freed int64
 	if dropped != 0 {
-		err := c.Tx.QueryRowContext(ctx, "SELECT size FROM window_versions WHERE window_id = ? AND number = ?", w.id, dropped).Scan(&droppedSize)
-		if err != nil {
+		if freed, err = freedBy(ctx, c.Tx, w.id, dropped); err != nil {
 			return Window{}, err
 		}
 	}
-	// The limits count each version whole, with the files that it shares.
-	if err := settings.CheckDisk(ctx, c, w.roomID, v.size-droppedSize); err != nil {
+	// The limits count each version whole, with the files that it shares with
+	// another, and the files of a library once for all.
+	if err := settings.CheckDisk(ctx, c, w.roomID, v.size-freed); err != nil {
 		return Window{}, err
 	}
 	w.Previous, w.Version = from, max(w.Version, w.Previous)+1
@@ -577,7 +581,7 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 	if err := readKept(s.Dir(w.id, from), pages); err != nil {
 		return Window{}, err
 	}
-	if err := insertVersion(ctx, c, w.id, w.Window, textOf(pages)); err != nil {
+	if err := insertVersion(ctx, c, w.id, w.Window, v.files, textOf(pages)); err != nil {
 		return Window{}, err
 	}
 	if _, err := c.Tx.ExecContext(ctx, "DELETE FROM window_versions WHERE window_id = ? AND number = ?", w.id, dropped); err != nil {
@@ -595,8 +599,8 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 	if err := reindex(ctx, c.Tx, w.id); err != nil {
 		return Window{}, err
 	}
-	detail := fmt.Sprintf("version %d, %q, %d files, %d bytes, %d written, %d edited, %d removed, %d kept; %s",
-		w.Version, w.Title, w.FileCount, w.Size, v.wrote, v.edited, v.removed, v.kept, w.Declaration)
+	detail := fmt.Sprintf("version %d, %q, %d files, %d bytes, %d written, %d edited, %d removed, %d kept%s; %s",
+		w.Version, w.Title, w.FileCount, w.Size, v.wrote, v.edited, v.removed, v.kept, placedDetail(v.files), w.Declaration)
 	if detail, err = skillsDetail(ctx, c, detail, in.Follows, v.copied); err != nil {
 		return Window{}, err
 	}
@@ -643,8 +647,9 @@ func subset(a, b []string) bool {
 }
 
 // insertVersion records the current version of the Window w, whose id is
-// id, as the call publishes it, with the text of its pages.
-func insertVersion(ctx context.Context, c *operation.Call, id int64, w Window, text string) error {
+// id, as the call publishes it, with those of its files that come from a
+// library, and the text of its pages.
+func insertVersion(ctx context.Context, c *operation.Call, id int64, w Window, files []decoded, text string) error {
 	declared, err := w.Declaration.encode()
 	if err != nil {
 		return err
@@ -652,7 +657,10 @@ func insertVersion(ctx context.Context, c *operation.Call, id int64, w Window, t
 	_, err = c.Tx.ExecContext(ctx, `
 		INSERT INTO window_versions (window_id, number, size, file_count, published_by, published_at, declaration, text)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, w.Version, w.Size, w.FileCount, c.Actor.UserID, store.FormatTime(c.Now), declared, text)
-	return err
+	if err != nil {
+		return err
+	}
+	return insertPlaced(ctx, c.Tx, id, w.Version, files)
 }
 
 // RetitleInput is the input of retitle_window.
@@ -905,7 +913,7 @@ type Detail struct {
 type Version struct {
 	Number      int       `json:"number"`
 	Current     bool      `json:"current" jsonschema:"whether readers see this version"`
-	Size        int64     `json:"size" jsonschema:"total size of its files, in bytes"`
+	Size        int64     `json:"size" jsonschema:"total size of its files, in bytes, those of a library left out"`
 	FileCount   int       `json:"file_count"`
 	PublishedBy string    `json:"published_by" jsonschema:"handle of the person it was published for, empty once that person is deleted"`
 	PublishedAt time.Time `json:"published_at"`
@@ -918,6 +926,8 @@ type FileInfo struct {
 	Type     string `json:"type" jsonschema:"media type"`
 	Content  string `json:"content,omitempty"`
 	Encoding string `json:"encoding,omitempty" jsonschema:"utf-8 or base64"`
+	Library  bool   `json:"library,omitempty" jsonschema:"the file comes from the library of a Room: its content is not given, and edits do not change it"`
+	FromFile string `json:"from_file,omitempty" jsonschema:"for a file of a library that you read, its reference, as from_file takes it; absent once it is deleted there"`
 }
 
 func (s *Service) get(ctx context.Context, c *operation.Call, in GetInput) (Detail, error) {
@@ -941,6 +951,9 @@ func (s *Service) get(ctx context.Context, c *operation.Call, in GetInput) (Deta
 	dir := s.Dir(w[0].id, w[0].Version)
 	files, err := listFiles(dir)
 	if err != nil {
+		return Detail{}, err
+	}
+	if err := describePlaced(ctx, c, w[0].id, w[0].Version, files); err != nil {
 		return Detail{}, err
 	}
 	if in.IncludeContent || len(in.Paths) > 0 {
