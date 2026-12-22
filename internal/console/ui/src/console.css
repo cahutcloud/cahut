@@ -2682,6 +2682,66 @@ select.c-input {
 	margin-bottom: var(--space-6);
 }
 
+/* The Windows that show what a file held before it was replaced, and the
+   button that updates them. */
+.outdated .i {
+	flex: none;
+}
+.outdated .c-btn .i {
+	color: inherit;
+}
+.outdated__text {
+	display: grid;
+	gap: var(--space-2);
+	flex: 1;
+	min-width: 0;
+}
+.outdated__text p {
+	margin: 0;
+}
+.outdated__title {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+.outdated__windows {
+	display: grid;
+	gap: var(--space-1);
+	max-height: 24rem;
+	overflow-y: auto;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	overflow-wrap: anywhere;
+}
+.outdated__windows li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 var(--space-2);
+}
+.outdated__state {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--space-1);
+}
+.outdated__state .i {
+	color: var(--color-success);
+}
+.outdated__error {
+	display: flex;
+	flex-basis: 100%;
+	gap: var(--space-2);
+}
+.outdated__error .i {
+	margin-top: 3px;
+	color: var(--color-danger);
+}
+.outdated__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--space-2);
+}
+
 /* The pages of a Room, at its head: its Windows, its files and its people. */
 .room-tabs {
 	margin-top: var(--space-6);
@@ -2851,6 +2911,11 @@ select.c-input {
 	line-height: var(--leading-xs);
 	color: var(--color-text-muted);
 	font-variant-numeric: tabular-nums;
+}
+/* What happened to the file of a panel, over its picture. */
+.file-says {
+	display: grid;
+	gap: var(--space-3);
 }
 /* A file in its panel, whole. */
 .file-view {

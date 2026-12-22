@@ -259,18 +259,16 @@ func TestOnlyMembersReachTheLibrary(t *testing.T) {
 	}
 }
 
-// TestLibraryOfAnAI has an AI reach the library of the Rooms that it was
-// granted, and no other: list_files opens to AIs in time, and Find serves
-// what they publish.
-func TestLibraryOfAnAI(t *testing.T) {
+// TestListFilesReach has an AI list the library of the Rooms that it was
+// granted, and no other, and find there what it publishes. It changes
+// nothing in a library.
+func TestListFilesReach(t *testing.T) {
 	f := setup(t)
 	f.marketing(t)
 	f.add(t, f.olivier, "marketing", "equipe.jpg", "photo")
 	f.add(t, f.olivier, "", "passport.jpg", "photo")
 	marketing := int64(f.count(t, "SELECT id FROM rooms WHERE name = 'marketing'"))
-	list := func(who operation.Actor, in ListInput) (List, error) {
-		return operation.Do(context.Background(), f.r, &operation.Op[ListInput, List]{Name: "list_files", ReadOnly: true, Run: f.s.list}, who, in)
-	}
+	list := func(who operation.Actor, in ListInput) (List, error) { return invoke[List](f, who, "list_files", in) }
 
 	every, some := ai(f.olivier), ai(f.olivier, marketing)
 	some.ReadOnly = true
@@ -290,6 +288,16 @@ func TestLibraryOfAnAI(t *testing.T) {
 	}
 	if got, err := f.found(some, "olivier/passport.jpg"); !errors.Is(err, operation.ErrNotFound) {
 		t.Errorf("Find in a Room that the AI does not reach = %+v, %v", got, err)
+	}
+
+	for name, in := range map[string]any{
+		"start_upload": StartInput{Name: "a.jpg", Size: 1},
+		"rename_file":  RenameFileInput{File: "marketing/equipe.jpg", Name: "a.jpg"},
+		"delete_file":  DeleteFileInput{File: "marketing/equipe.jpg"},
+	} {
+		if _, err := invoke[any](f, every, name, in); !errors.Is(err, operation.ErrForbidden) {
+			t.Errorf("%s by an AI: %v, want it refused", name, err)
+		}
 	}
 
 	// The Logbook keeps what an AI reads.
@@ -370,6 +378,52 @@ func TestListFiles(t *testing.T) {
 	}
 	if got, err := invoke[List](f, f.camille, "list_files", ListInput{Limit: MaxFiles}); err != nil || len(got.Files) != 151 {
 		t.Errorf("list_files with the highest limit = %d files, %v", len(got.Files), err)
+	}
+}
+
+// TestListFilesNotes checks that a list says what an AI must know of its
+// files before it places them, once each, and nothing of those that it
+// leaves out.
+func TestListFilesNotes(t *testing.T) {
+	f := setup(t)
+	now := time.Now()
+	f.r.Now = func() time.Time { return now }
+	for _, file := range []struct {
+		name, warning string
+		located       bool
+	}{
+		{"tarifs.pdf", "", false}, {"plan.pdf", "", false}, {"IMG_1.HEIC", warningHEIC, false},
+		{"clip.mov", warningHEVC, false}, {"beach.jpg", "", true}, {"team.jpg", "", false},
+	} {
+		now = now.Add(time.Second)
+		f.add(t, f.olivier, "", file.name, "12345")
+		f.exec(t, "UPDATE library_contents SET warning = ?, located = ? WHERE id = (SELECT content_id FROM library_files WHERE name = ?)",
+			file.warning, file.located, file.name)
+	}
+	const (
+		pdf     = "Link to a PDF in a new tab: browsers do not show one inside a Window."
+		heic    = "Most browsers do not show a HEIC photo: ask for a JPEG."
+		hevc    = "Many browsers do not play an HEVC video."
+		located = "A file marked located may still say where it was taken: tell the user before others see it."
+	)
+	for name, tt := range map[string]struct {
+		in   ListInput
+		want []string
+	}{
+		"a photo":           {ListInput{Query: "team"}, nil},
+		"no file":           {ListInput{Query: "none"}, nil},
+		"two PDFs":          {ListInput{Query: "pdf"}, []string{pdf}},
+		"a HEIC":            {ListInput{Query: "heic"}, []string{heic}},
+		"a video in HEVC":   {ListInput{Query: "clip"}, []string{hevc}},
+		"a located photo":   {ListInput{Query: "beach"}, []string{located}},
+		"all of them":       {ListInput{}, []string{pdf, heic, hevc, located}},
+		"the two latest":    {ListInput{Limit: 2}, []string{located}},
+		"the latest of all": {ListInput{Limit: 1}, nil},
+	} {
+		got, err := invoke[List](f, ai(f.olivier), "list_files", tt.in)
+		if err != nil || !slices.Equal(got.Notes, tt.want) {
+			t.Errorf("%s: notes = %q, %v, want %q", name, got.Notes, err, tt.want)
+		}
 	}
 }
 
@@ -599,7 +653,7 @@ func TestDeleteAFileThatAWindowShows(t *testing.T) {
 	f.shown(t, shown)
 	for name, freed := range map[string]bool{"equipe.jpg": false, "tour.jpg": true} {
 		got, err := invoke[DeletedFile](f, f.olivier, "delete_file", DeleteFileInput{File: "olivier/" + strings.ToUpper(name)})
-		if err != nil || got != (DeletedFile{File: "olivier/" + name, Freed: freed}) {
+		if err != nil || got.File != "olivier/"+name || got.Freed != freed {
 			t.Errorf("delete_file %s = %+v, %v, want freed %t", name, got, err, freed)
 		}
 		_, err = invoke[DeletedFile](f, f.olivier, "delete_file", DeleteFileInput{File: "olivier/" + name})

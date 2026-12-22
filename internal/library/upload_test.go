@@ -356,6 +356,19 @@ func TestFinishTwice(t *testing.T) {
 	if n := f.count(t, "SELECT count(*) FROM library_files"); n != 1 {
 		t.Error("canceling an upload that ended took its file away")
 	}
+	// The console follows the file with it, under any name, until it is gone.
+	if _, err := invoke[File](f, f.olivier, "rename_file", RenameFileInput{File: "olivier/photo.jpg", Name: "team.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := f.finish(FinishInput{Upload: upload}); err != nil || added.File.File != "olivier/team.jpg" {
+		t.Errorf("finish_upload once the file was renamed = %+v, %v", added, err)
+	}
+	if _, err := invoke[DeletedFile](f, f.olivier, "delete_file", DeleteFileInput{File: "olivier/team.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.finish(FinishInput{Upload: upload}); !errors.Is(err, errUploadEnded) {
+		t.Errorf("finish_upload once the file was deleted: %v, want %v", err, errUploadEnded)
+	}
 }
 
 // leaving is what ends the uploads of camille to the Room marketing, with

@@ -108,13 +108,22 @@ func (l *limits) add(who operation.Actor, room, name string, size int64) string 
 	return f.File.File
 }
 
-// show has the version number of a Window show the file, as from_file does.
-func (l *limits) show(window string, number int, file string) {
+// show publishes a Window in room, as who, with a page of 10 bytes and the
+// file of a library, at the path shown.
+func (l *limits) show(who operation.Actor, room, title, file string) {
 	l.t.Helper()
-	l.exec(`INSERT INTO window_files (window_id, number, path, content_id, file_id)
-		SELECT w.id, ?, 'img/' || f.name, f.content_id, f.id
-		FROM windows w JOIN rooms r ON r.id = w.room_id, library_files f JOIN rooms o ON o.id = f.room_id
-		WHERE r.name || '/' || w.name = ? AND o.name || '/' || f.name = ?`, number, window, file)
+	_, err := l.invoke(who, "publish_window", map[string]any{
+		"title": title, "kind": "document", "room": room, "declaration": map[string]any{"scripts": false},
+		"files": []map[string]string{{"path": "index.html", "content": "0123456789"}, {"path": "shown", "from_file": file}},
+	})
+	l.ok(err, "publish_window")
+}
+
+// hide takes the file of show away from a new version of a Window.
+func (l *limits) hide(who operation.Actor, window string) {
+	l.t.Helper()
+	_, err := l.invoke(who, "update_window", map[string]any{"window": window, "remove": []string{"shown"}})
+	l.ok(err, "update_window")
 }
 
 // kept returns how many contents the database holds, and how many files the
@@ -169,10 +178,8 @@ func TestDiskCountsAFileOnce(t *testing.T) {
 	file := l.add(alice, "", "clip.mov", 300*mb)
 	count("in the library", 300*mb, 300*mb)
 
-	l.ok(l.publish(alice, "", "Site", 10), "publish")
-	l.show("alice/site", 1, file)
+	l.show(alice, "", "Site", file)
 	l.ok(l.update(alice, "alice/site", 10), "update")
-	l.show("alice/site", 2, file)
 	count("in the library and in two versions", 300*mb+20, 300*mb)
 
 	// A Window keeps what the library no longer holds, until its versions
@@ -180,12 +187,30 @@ func TestDiskCountsAFileOnce(t *testing.T) {
 	_, err := l.invoke(alice, "delete_file", map[string]string{"file": file})
 	l.ok(err, "delete_file")
 	count("in two versions", 300*mb+20, 300*mb)
-	l.ok(l.update(alice, "alice/site", 10), "update")
+	l.hide(alice, "alice/site")
 	count("in the previous version", 300*mb+20, 300*mb)
 	l.keeps(1, "with a version that shows the file")
 	l.ok(l.update(alice, "alice/site", 10), "update")
 	count("once no version shows it", 20, 0)
 	l.keeps(0, "once no version shows the file")
+}
+
+// TestUpdateCountsWhatItFrees checks that an update counts as free, under a
+// limit, the files of a library that the version it drops alone keeps.
+func TestUpdateCountsWhatItFrees(t *testing.T) {
+	l := openLibraries(t)
+	olivier := l.person("olivier", true)
+	file := l.add(olivier, "", "clip.mov", 300*mb)
+	l.show(olivier, "", "Site", file)
+	l.hide(olivier, "olivier/site")
+	l.set(settings.Limits{Disk: n(300*mb + 20)})
+	l.refused(l.update(olivier, "olivier/site", 21), "this Cahut keeps 300 MB, and 11 bytes more")
+	_, err := l.invoke(olivier, "delete_file", map[string]string{"file": file})
+	l.ok(err, "delete_file")
+	l.ok(l.update(olivier, "olivier/site", 1000), "an update that frees more than it adds")
+	if u := l.about(olivier).Usage; u.Disk != 1010 || u.Files != 0 {
+		t.Errorf("the Cahut keeps %d bytes, %d of files, want 1,010 and none", u.Disk, u.Files)
+	}
 }
 
 // TestPurgeAWindowOfALibrary checks that the last Window that shows a file
@@ -194,8 +219,7 @@ func TestPurgeAWindowOfALibrary(t *testing.T) {
 	l := openLibraries(t)
 	olivier := l.person("olivier", true)
 	file := l.add(olivier, "", "clip.mov", mb)
-	l.ok(l.publish(olivier, "", "Site", 10), "publish")
-	l.show("olivier/site", 1, file)
+	l.show(olivier, "", "Site", file)
 	for _, step := range [][3]string{{"delete_file", "file", file}, {"trash_window", "window", "olivier/site"}} {
 		_, err := l.invoke(olivier, step[0], map[string]string{step[1]: step[2]})
 		l.ok(err, step[0])
@@ -463,10 +487,8 @@ func TestDeleteRoomTakesItsLibrary(t *testing.T) {
 	shown := l.add(camille, "marketing", "shown.jpg", 1000)
 	l.add(olivier, "marketing", "alone.jpg", 2000)
 	l.mustStart(camille, "marketing", "on-its-way.jpg", 3000)
-	l.ok(l.publish(olivier, "", "Site", 10), "publish")
-	l.show("olivier/site", 1, shown)
-	l.ok(l.publish(olivier, "marketing", "Plan", 10), "publish")
-	l.show("marketing/plan", 1, "marketing/alone.jpg")
+	l.show(olivier, "", "Site", shown)
+	l.show(olivier, "marketing", "Plan", "marketing/alone.jpg")
 	l.keeps(3, "before")
 
 	in := window.DeleteRoomInput{Room: "marketing"}

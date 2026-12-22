@@ -3,6 +3,8 @@ package window
 import (
 	"bytes"
 	"cmp"
+	"context"
+	"database/sql"
 	"os"
 	"slices"
 	"unicode/utf8"
@@ -36,7 +38,7 @@ type Edit struct {
 // composed is a version of a Window made from another, and how it was made.
 type composed struct {
 	files   []decoded // every file of the version, by path
-	size    int64     // of them all
+	size    int64     // of them all, but those of a library
 	written int64     // of those that do not stay, which the disk takes anew
 	copied  []string  // from skills, for the Logbook
 	// How many files the update wrote, edited and removed, and how many
@@ -45,12 +47,13 @@ type composed struct {
 }
 
 // compose makes the files of a new version of the Window with the given id
-// from those of its version version: it adds or replaces files, with from
-// for those that copy a file of a skill, applies edits in order, each to
-// what the ones before it left, and takes away the paths of remove. Every
-// other file stays, and its content is not read. The version that results
-// is checked whole. See docs/adr/0066-an-update-gives-what-changes.md.
-func (s *Service) compose(id int64, version int, files []File, edits []Edit, remove []string, from copier) (composed, error) {
+// from those of its version version, as tx reads it: it adds or replaces
+// files, with from for those that copy a file of a skill or show one of a
+// library, applies edits in order, each to what the ones before it left, and
+// takes away the paths of remove. Every other file stays, and its content is
+// not read. The version that results is checked whole. See
+// docs/adr/0066-an-update-gives-what-changes.md.
+func (s *Service) compose(ctx context.Context, tx *sql.Tx, id int64, version int, files []File, edits []Edit, remove []string, from sources) (composed, error) {
 	given, _, copied, err := decodeFiles(files, from)
 	if err != nil {
 		return composed{}, err
@@ -67,9 +70,13 @@ func (s *Service) compose(id int64, version int, files []File, edits []Edit, rem
 	if err != nil {
 		return composed{}, err
 	}
+	shared, err := placed(ctx, tx, id, version)
+	if err != nil {
+		return composed{}, err
+	}
 	byPath := make(map[string]decoded, len(held)+len(given))
 	for _, f := range held {
-		byPath[f.Path] = decoded{path: f.Path, size: f.Size, kept: true}
+		byPath[f.Path] = decoded{path: f.Path, size: f.Size, kept: true, content: shared[f.Path].content, file: shared[f.Path].file}
 	}
 	for _, p := range remove {
 		if _, ok := byPath[p]; !ok {
@@ -82,7 +89,7 @@ func (s *Service) compose(id int64, version int, files []File, edits []Edit, rem
 	}
 	out := composed{copied: copied, wrote: len(given), removed: len(remove)}
 	for _, f := range byPath {
-		out.size += f.size
+		out.size += f.own()
 	}
 
 	root, err := os.OpenRoot(dir)
@@ -95,6 +102,9 @@ func (s *Service) compose(id int64, version int, files []File, edits []Edit, rem
 		f, ok := byPath[e.Path]
 		if !ok {
 			return composed{}, operation.Invalidf("edit %d: the Window has no file %q", i+1, e.Path)
+		}
+		if f.content != 0 {
+			return composed{}, operation.Invalidf("edit %d: %q is a file of a library: place another one there with from_file, or give it whole in files", i+1, e.Path)
 		}
 		if searched += f.size; searched > MaxSearched {
 			return composed{}, operation.Invalidf("edit %d: the edits of this call search more than %d MiB in all: give %q whole in files", i+1, MaxSearched>>20, e.Path)
@@ -127,7 +137,7 @@ func (s *Service) compose(id int64, version int, files []File, edits []Edit, rem
 		if f.kept {
 			out.kept++
 		} else {
-			out.written += f.size
+			out.written += f.own()
 		}
 	}
 	slices.SortFunc(out.files, func(a, b decoded) int { return cmp.Compare(a.path, b.path) })

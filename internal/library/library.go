@@ -6,6 +6,7 @@
 package library
 
 import (
+	"context"
 	"time"
 
 	"cahut.cloud/internal/operation"
@@ -32,12 +33,14 @@ const (
 
 // Service runs the operations of the library and knows where its files live.
 type Service struct {
-	dir     string
-	base    string
-	console string
-	key     []byte
-	writers writers
-	recheck time.Duration // Recheck; tests make it shorter
+	dir      string
+	base     string
+	console  string
+	key      []byte
+	writers  writers
+	recheck  time.Duration // Recheck; tests make it shorter
+	shown    func(ctx context.Context, c *operation.Call, files []int64) (map[int64][]string, error)
+	outdated func(ctx context.Context, c *operation.Call, file int64) ([]string, error)
 }
 
 // NewService returns a service that keeps the files of the library under
@@ -46,6 +49,30 @@ type Service struct {
 // empty. It signs with key those that open something.
 func NewService(dir, base, console string, key []byte) *Service {
 	return &Service{dir: dir, base: base, console: console, key: key, recheck: Recheck}
+}
+
+// SetShown gives the function that says where files are shown: for those
+// given by id, the Windows whose current version shows what each holds now,
+// as room/name, among those that the caller of c may open. The package of
+// Windows, which imports this one, has it.
+func (s *Service) SetShown(shown func(ctx context.Context, c *operation.Call, files []int64) (map[int64][]string, error)) {
+	s.shown = shown
+}
+
+// SetOutdated gives the function that says which Windows a replacement leaves
+// behind: those whose current version shows what the file given by id held
+// before, as room/name, among those that the person c acts for may update.
+func (s *Service) SetOutdated(outdated func(ctx context.Context, c *operation.Call, file int64) ([]string, error)) {
+	s.outdated = outdated
+}
+
+// windowsOf returns the Windows that show each of the files given by id, as
+// SetShown says.
+func (s *Service) windowsOf(ctx context.Context, c *operation.Call, files ...int64) (map[int64][]string, error) {
+	if s.shown == nil || len(files) == 0 {
+		return nil, nil
+	}
+	return s.shown(ctx, c, files)
 }
 
 // Register adds the operations of the library to r.

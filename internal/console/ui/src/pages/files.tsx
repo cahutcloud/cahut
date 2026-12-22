@@ -11,6 +11,7 @@ import { type Console, useConsole } from "../context";
 import { DropZone, KeepOriginals, nameOf, noteOf, percent, shareOf } from "../drop-zone";
 import { words } from "../i18n";
 import { useLoad } from "../load";
+import { OutdatedWindows, Questions, useQuestions } from "../outdated";
 import { Pictogram } from "../pictograms";
 import { Link } from "../router";
 import { isGoing, type Target, useUploads } from "../upload";
@@ -43,7 +44,7 @@ const t = words({
 		rename: "Rename",
 		renamed: "Renamed.",
 		replace: "Replace",
-		replaceHelp: "Another file takes its place, under the same name. The Windows that show this one keep it.",
+		replaceHelp: "Another file takes its place, under the same name. The Windows that show this one keep it until you update them.",
 		replaced: "Replaced.",
 		delete: "Delete",
 		deleteHelp: "The file leaves the library for good. The Windows that show it keep it.",
@@ -78,7 +79,7 @@ const t = words({
 		rename: "Renommer",
 		renamed: "Renommé.",
 		replace: "Remplacer",
-		replaceHelp: "Un autre fichier prend sa place, sous le même nom. Les Windows qui montrent celui-ci le gardent.",
+		replaceHelp: "Un autre fichier prend sa place, sous le même nom. Les Windows qui montrent celui-ci le gardent tant que vous ne les mettez pas à jour.",
 		replaced: "Remplacé.",
 		delete: "Supprimer",
 		deleteHelp: "Le fichier quitte la bibliothèque pour de bon. Les Windows qui le montrent le gardent.",
@@ -124,21 +125,33 @@ function identity(f: LibraryFile): string {
 	return `${f.changed_at} ${f.file}`;
 }
 
+/** Where the files of a Room go, and what their replacements ask. */
+interface Sender {
+	target: Target;
+	questions: Questions;
+}
+
 // The files on their way belong to their target: a screen that comes back
 // finds them with it. A session has its own.
-const targets = new Map<string, Target>();
+const senders = new Map<string, Sender>();
 
-function targetOf(api: Console, room: string): Target {
+function senderTo(api: Console, room: string): Sender {
 	const key = `${api.session.token} ${room}`;
-	const known = targets.get(key);
+	const known = senders.get(key);
 	if (known) return known;
+	const questions = new Questions(api);
 	const target: Target = {
 		start: (input) => api.cahut("start_upload", { room, ...input }),
-		finish: (input) => api.cahut("finish_upload", input),
+		finish: async (input) => {
+			const added = await api.cahut("finish_upload", input);
+			questions.ask(added.file, input.upload, added.outdated);
+			return added;
+		},
 		cancel: (upload) => api.cahut("cancel_upload", { upload }),
 	};
-	targets.set(key, target);
-	return target;
+	const sender = { target, questions };
+	senders.set(key, sender);
+	return sender;
 }
 
 type Change = (to: (files: LibraryFile[]) => LibraryFile[]) => void;
@@ -195,7 +208,7 @@ export function FilesPage({ room }: { room: string }) {
 	const api = useConsole();
 	const about = useLoad(() => api.cahut("get_room", { room }), [room, api.roomsVersion]);
 	const { files, error, change, reload } = useFiles(room);
-	const target = targetOf(api, room);
+	const { target, questions } = senderTo(api, room);
 	const arrive = (f: Added) => change((list) => [f, ...list.filter((other) => other.file !== f.file)]);
 	if (about.error) return <Failure message={about.error} />;
 	if (!about.data) return null;
@@ -216,8 +229,9 @@ export function FilesPage({ room }: { room: string }) {
 				<div class="library">
 					<h2 class="visually-hidden">{t.files}</h2>
 					<DropZone target={target} onAdded={arrive} onMissed={reload} />
+					<OutdatedWindows questions={questions} onUpdated={reload} />
 					<p class="c-small c-muted library__ais">{t.ais}</p>
-					{files && <Library files={files} target={target} onChange={change} onReload={reload} />}
+					{files && <Library files={files} target={target} questions={questions} onChange={change} onReload={reload} />}
 				</div>
 			)}
 		</>
@@ -228,7 +242,8 @@ export function FilesPage({ room }: { room: string }) {
 const step = 200;
 
 /** The files of a library, with what finds one, and the panel of the one that is open. */
-function Library({ files, target, onChange, onReload }: { files: LibraryFile[]; target: Target; onChange: Change; onReload: () => void }) {
+function Library(props: { files: LibraryFile[]; target: Target; questions: Questions; onChange: Change; onReload: () => void }) {
+	const { files, target, questions, onChange, onReload } = props;
 	const [query, setQuery] = useState("");
 	const [kind, setKind] = useState<Kind | "all">("all");
 	const [open, setOpen] = useState<LibraryFile>();
@@ -317,11 +332,14 @@ function Library({ files, target, onChange, onReload }: { files: LibraryFile[]; 
 				<FilePanel
 					file={opened}
 					target={target}
+					questions={questions}
 					onRenamed={(f) => {
+						questions.renamed(opened.file, f.file);
 						onChange((list) => list.map((other) => (other.file === opened.file ? f : other)));
 						setOpen(f);
 					}}
 					onDeleted={() => {
+						questions.dismiss(opened.file);
 						onChange((list) => list.filter((other) => other.file !== opened.file));
 						close();
 					}}
@@ -505,6 +523,7 @@ function Tile({ file: f, preview, watch, onOpen }: { file: LibraryFile; preview?
 function FilePanel(props: {
 	file: LibraryFile;
 	target: Target;
+	questions: Questions;
 	onRenamed: (f: LibraryFile) => void;
 	onDeleted: () => void;
 	onStale: () => void;
@@ -527,6 +546,16 @@ function FilePanel(props: {
 	useEffect(() => {
 		if (changed) head.current?.scrollIntoView({ block: "center" });
 	}, [changed]);
+	// What a replacement asks is said there too, over the picture that came.
+	// It stays when the update finds that another person renamed the file.
+	const list = useQuestions(props.questions);
+	const named = list.find((q) => q.file === f.file);
+	const asked = useRef(named?.key);
+	const asks = (list.find((q) => q.key === asked.current) ?? named)?.key;
+	useEffect(() => {
+		if (asks !== undefined && asks !== asked.current) head.current?.scrollIntoView({ block: "center" });
+		asked.current = asks;
+	}, [asks]);
 	return (
 		<Dialog
 			title={name}
@@ -544,9 +573,10 @@ function FilePanel(props: {
 			}
 			onClose={props.onClose}
 		>
-			{changed && (
-				<div ref={head}>
-					<Failure message={changed} />
+			{(changed || asks !== undefined) && (
+				<div ref={head} class="file-says">
+					{changed && <Failure message={changed} />}
+					{asks !== undefined && <OutdatedWindows questions={props.questions} only={asks} onUpdated={props.onStale} />}
 				</div>
 			)}
 			<FileView key={identity(f)} file={f} />
