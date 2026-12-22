@@ -18,7 +18,19 @@ b=${3:?give the binary to update to}
 bin=/usr/local/bin/cahut
 
 step() { printf '\n== %s\n' "$*"; }
-fail() { printf 'install test: %s\n' "$*" >&2; exit 1; }
+# fail says what went wrong, after what the machine knows about it once the
+# service is installed: the log of CI is all that is left of its machine.
+fail() {
+	if [ -f /etc/systemd/system/cahut.service ]; then
+		printf '\n-- journalctl -u cahut\n'
+		journalctl -u cahut -n 40 --no-pager || true
+		printf '\n-- ss -ltnp\n'
+		ss -ltnp || true
+		echo
+	fi >&2
+	printf 'install test: %s\n' "$*" >&2
+	exit 1
+}
 version() { "$1" version | awk '{ print $2 }'; }
 # answers VERSION succeeds when the service answers on loopback with
 # VERSION, every Cahut open.
@@ -36,6 +48,23 @@ echo "$out"
 echo "$out" | grep -q "is not a system account" || fail "install.sh did not say why it refused the account cahut"
 userdel --remove cahut 2>/dev/null || true
 ! id cahut >/dev/null 2>&1 || fail "cannot delete the account cahut"
+
+# Some machines of GitHub run a proxy of their own on 127.0.0.2:443, which
+# keeps the service from listening on port 443 of every address. The test
+# leaves it alone: there, the service listens on 127.0.0.1 only, with the
+# override that the docs give for a server behind a proxy. Everywhere else,
+# the test runs the unit as install.sh writes it.
+held=$(ss -Hltnp '( sport = :80 or sport = :443 )')
+if [ -n "$held" ]; then
+	step "another program holds port 80 or 443: the service listens on 127.0.0.1 only"
+	echo "$held"
+	mkdir -p /etc/systemd/system/cahut.service.d
+	cat >/etc/systemd/system/cahut.service.d/install-test.conf <<EOF
+[Service]
+ExecStart=
+ExecStart=$bin serve --http 127.0.0.1:80 --https 127.0.0.1:443
+EOF
+fi
 
 started=$(date +%s)
 
