@@ -14,6 +14,10 @@ const frameQuality = 0.8;
 /** How long a video may take to give its first image: some browsers never say that they cannot read one. */
 const framePatience = 8000;
 
+/** How long a browser may take to paint the image that it went to, then how long to leave one that does not say when it did. */
+const paintPatience = 1000;
+const paintPause = 250;
+
 /** The brands of the HEIC photos, at the start of their file. */
 const heicBrands = /^(heic|heix|heim|heis|hevc|hevx|hevm|hevs)$/;
 
@@ -32,9 +36,16 @@ async function formatOf(file: Blob): Promise<"jpeg" | "heic" | undefined> {
 
 /**
  * Draws an image in a JPEG, whose long side is `side` pixels at most.
- * Nothing when the browser cannot.
+ * Nothing when the browser cannot, or when what it drew does not serve.
  */
-async function draw(image: CanvasImageSource, width: number, height: number, side: number, quality: number): Promise<Blob | undefined> {
+async function draw(
+	image: CanvasImageSource,
+	width: number,
+	height: number,
+	side: number,
+	quality: number,
+	serves: (drawn: CanvasRenderingContext2D) => boolean = () => true,
+): Promise<Blob | undefined> {
 	const scale = Math.min(1, side / Math.max(width, height));
 	const canvas = document.createElement("canvas");
 	canvas.width = Math.max(1, Math.round(width * scale));
@@ -44,6 +55,7 @@ async function draw(image: CanvasImageSource, width: number, height: number, sid
 		if (!context) return undefined;
 		context.imageSmoothingQuality = "high";
 		context.drawImage(image, 0, 0, canvas.width, canvas.height);
+		if (!serves(context)) return undefined;
 		return await new Promise((resolve) => canvas.toBlob((blob) => resolve(blob ?? undefined), "image/jpeg", quality));
 	} finally {
 		// Safari counts the memory of a canvas until it is collected, and
@@ -81,6 +93,18 @@ async function reduce(file: File): Promise<{ body: Blob; name: string }> {
 	}
 }
 
+/**
+ * Whether an image is all black: a video that its browser had not painted, or
+ * a moment of it that would say nothing of the rest.
+ */
+function allBlack(context: CanvasRenderingContext2D): boolean {
+	const { data } = context.getImageData(0, 0, context.canvas.width, context.canvas.height);
+	for (let i = 0; i < data.length; i += 4) {
+		if (Math.max(data[i], data[i + 1], data[i + 2]) > 16) return false;
+	}
+	return true;
+}
+
 let turn: Promise<unknown> = Promise.resolve();
 
 /**
@@ -99,9 +123,23 @@ export function lighten(file: File): Promise<{ body: Blob; name: string }> {
 }
 
 /**
+ * Resolves once the browser paints an image of a video: Safari says that it
+ * went to a moment before it has it, and draws nothing until then. Asked
+ * before the video moves, or the image may come first.
+ */
+function painted(video: HTMLVideoElement): Promise<void> {
+	return new Promise((resolve) => {
+		// Firefox had no such call before 2024.
+		const ask = video.requestVideoFrameCallback as HTMLVideoElement["requestVideoFrameCallback"] | undefined;
+		if (ask) ask.call(video, () => resolve());
+		else video.addEventListener("seeked", () => setTimeout(resolve, paintPause), { once: true });
+	});
+}
+
+/**
  * Returns the first image of a video, its size and its duration in seconds,
  * or what the browser can read of them: nothing for a format that it does not
- * play.
+ * play, and no image rather than a black one.
  */
 export async function firstFrame(file: File): Promise<{ jpeg?: Blob; width?: number; height?: number; duration?: number }> {
 	const video = document.createElement("video");
@@ -133,10 +171,12 @@ export async function firstFrame(file: File): Promise<{ jpeg?: Blob; width?: num
 		read.height = video.videoHeight;
 		// A moment after its start: a browser may draw nothing before it was
 		// asked for an image, and many videos open on black.
-		const drawn = when("seeked");
+		const there = when("seeked");
+		const paint = painted(video);
 		video.currentTime = Math.min(0.5, (read.duration ?? 1) / 2);
-		await drawn;
-		read.jpeg = await draw(video, video.videoWidth, video.videoHeight, frameSide, frameQuality);
+		await there;
+		await Promise.race([paint, new Promise((resolve) => setTimeout(resolve, paintPatience))]);
+		read.jpeg = await draw(video, video.videoWidth, video.videoHeight, frameSide, frameQuality, (drawn) => !allBlack(drawn));
 		return read;
 	} catch {
 		return read;

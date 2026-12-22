@@ -10,7 +10,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { Added, LibraryFile } from "./api.gen";
 import { bytes } from "./components";
 import { locale, plural, words } from "./i18n";
-import { isGoing, type Sending, type Target, useUploads } from "./upload";
+import { isEnding, isGoing, type Sending, type Target, useUploads } from "./upload";
 
 const t = words({
 	en: {
@@ -241,6 +241,7 @@ function Sendings({ list, onRemove, onRetry }: { list: Sending[]; onRemove: (fil
 	const failed = list.filter((s) => s.state === "failed");
 	const result = [done.length > 0 && t.sent(done.length), failed.length > 0 && t.notSent(failed.length)].filter(Boolean).join(" ");
 	const live = list.length - failed.length;
+	const stoppable = going.filter((s) => !isEnding(s));
 	// A screen reader hears that files go, that the connection breaks and how
 	// it ends, and nothing of each percent.
 	const said = going.length === 0 ? result : going.some((s) => s.state === "waiting") ? t.cut : `${t.sending(live)}.`;
@@ -257,7 +258,7 @@ function Sendings({ list, onRemove, onRetry }: { list: Sending[]; onRemove: (fil
 								<span class="sendings__title">{t.sending(live)}</span>
 								<span class="c-small c-muted sendings__count">{t.arrived(done.length, live)}</span>
 								{going.length > 1 && (
-									<button class="c-btn c-btn--ghost c-btn--sm" type="button" onClick={() => onRemove(going)}>
+									<button class="c-btn c-btn--ghost c-btn--sm" type="button" disabled={stoppable.length === 0} onClick={() => onRemove(stoppable)}>
 										{t.cancelAll}
 									</button>
 								)}
@@ -328,9 +329,7 @@ function Progress({ label, share }: { label: string; share: number }) {
 /** A file on its way: how much of it went, or what it waits for, and a button that stops it. */
 function Going({ file: s, onCancel }: { file: Sending; onCancel: () => void }) {
 	const share = shareOf([s]);
-	// The Cahut has every byte, and puts the file in its library: too late to
-	// cancel.
-	const ending = s.state === "sending" && s.sent >= s.size;
+	const ending = isEnding(s);
 	return (
 		<li class="sending">
 			<span class="sending__name">{s.name}</span>
@@ -357,7 +356,7 @@ function Going({ file: s, onCancel }: { file: Sending; onCancel: () => void }) {
 }
 
 /** Files, and under them what there is to say of them all: why they did not go, or what to know of them. */
-function Told(props: { level: "danger" | "warning"; files: Sending[]; children: ComponentChildren; onDismiss: () => void; onRetry?: () => void }) {
+export function Told(props: { level: "danger" | "warning"; files: Sending[]; children: ComponentChildren; onDismiss: () => void; onRetry?: () => void }) {
 	const Icon = props.level === "danger" ? CircleAlert : TriangleAlert;
 	return (
 		<div class={`c-alert c-alert--${props.level} told`}>

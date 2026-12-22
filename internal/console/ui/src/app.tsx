@@ -4,6 +4,7 @@ import { cahut, server } from "./api";
 import type { LegalLinks, Room } from "./api.gen";
 import { PageHead } from "./components";
 import { bind, ConsoleProvider } from "./context";
+import { Told } from "./drop-zone";
 import { fragment } from "./fragment";
 import { words } from "./i18n";
 import { Access } from "./pages/access";
@@ -34,7 +35,7 @@ import { WindowPage } from "./pages/window";
 import { Away, navigate, Redirect, usePath } from "./router";
 import { clear, load, save, type Session } from "./session";
 import { Shell } from "./shell";
-import { stopUploads } from "./upload";
+import { type Sending, stopUploads } from "./upload";
 
 const t = words({
 	en: {
@@ -44,6 +45,7 @@ const t = words({
 		notFound: "Not found",
 		nothingHere: "Nothing here",
 		noPage: "This page does not exist.",
+		unsent: (n: number) => `Your session ended before ${n === 1 ? "this file was sent. Send it again" : "these files were sent. Send them again"}.`,
 	},
 	fr: {
 		toConnect: "pour connecter une IA",
@@ -52,6 +54,8 @@ const t = words({
 		notFound: "Introuvable",
 		nothingHere: "Rien ici",
 		noPage: "Cette page n'existe pas.",
+		unsent: (n) =>
+			`Votre session s'est terminée avant la fin de l'envoi de ${n === 1 ? "ce fichier. Envoyez-le" : "ces fichiers. Envoyez-les"} à nouveau.`,
 	},
 });
 
@@ -84,10 +88,15 @@ export function App() {
 		save(s);
 		setHeld((h) => ({ ...h, [s.kind]: s }));
 	};
-	// The files on their way go with the session: whoever signs in next in
-	// this page is not told of them.
+	// The files on their way go with the session. Their person is told of it
+	// once they sign in again in this page, which keeps the names of the files
+	// and nothing else: whoever else signs in is not.
+	const [unsent, setUnsent] = useState<{ handle: string; files: Sending[] }>();
 	const drop = () => {
-		stopUploads();
+		const files = stopUploads();
+		if (held.person && files.length > 0) {
+			setUnsent({ handle: held.person.handle, files });
+		}
 		clear("person");
 		setHeld((h) => ({ ...h, person: null }));
 	};
@@ -185,6 +194,8 @@ export function App() {
 			key={session.token}
 			session={session}
 			path={path}
+			unsent={unsent?.handle === session.handle ? unsent.files : []}
+			onTold={() => setUnsent(undefined)}
 			onSession={hold}
 			onExpired={expired}
 			onSuspended={() => setSuspended(true)}
@@ -197,6 +208,9 @@ export function App() {
 function SignedIn(props: {
 	session: Session;
 	path: string;
+	/** The files that did not go when their last session ended. */
+	unsent: Sending[];
+	onTold: () => void;
 	onSession: (s: Session) => void;
 	onExpired: () => void;
 	onSuspended: () => void;
@@ -262,6 +276,13 @@ function SignedIn(props: {
 	return (
 		<ConsoleProvider value={value}>
 			<Shell path={path} rooms={rooms} onSignOut={props.onSignOut}>
+				{props.unsent.length > 0 && (
+					<div class="unsent" role="status">
+						<Told level="warning" files={props.unsent} onDismiss={props.onTold}>
+							{t.unsent(props.unsent.length)}
+						</Told>
+					</div>
+				)}
 				<Page path={path} onSignOut={props.onSignOut} onDeleted={props.onDeleted} />
 			</Shell>
 		</ConsoleProvider>

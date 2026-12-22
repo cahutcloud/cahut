@@ -7,7 +7,7 @@
 // whoever opens another screen of the console meanwhile finds them again when
 // they come back. Closing the page cancels them.
 import { useEffect, useState } from "preact/hooks";
-import { ApiError, explain } from "./api";
+import { ApiError, explain, refused } from "./api";
 import type { Added, FinishInput, LibraryStarted } from "./api.gen";
 import { words } from "./i18n";
 import { firstFrame, lighten } from "./lighten";
@@ -55,6 +55,11 @@ export function isGoing(s: Sending): boolean {
 	return s.state !== "done" && s.state !== "failed";
 }
 
+/** Whether a file has all its bytes there, and enters the library: too late to cancel it. */
+export function isEnding(s: Sending): boolean {
+	return s.state === "sending" && s.sent >= s.size;
+}
+
 /** How many files go at once, one part of each at a time. */
 const atOnce = 3;
 
@@ -73,8 +78,9 @@ const partSilence = 30_000;
 const partPatience = 60_000;
 const askPatience = 10_000;
 
-/** How long the start and the end of an upload may take: the end of a video of 500 MB reads it whole. */
-const callPatience = 120_000;
+/** How long the start of an upload may take, then its end, which reads a video of 500 MB whole. */
+const startPatience = 15_000;
+const finishPatience = 120_000;
 
 /** A file that the browser no longer reads: trying again would not do. */
 class Unreadable extends Error {}
@@ -87,9 +93,22 @@ function passes(err: unknown): boolean {
 	return !err.code && (err.status >= 500 || err.status === 400 || err.status === 408 || err.status === 409);
 }
 
-/** Whether a file will never go, whatever its person does. */
+/** Whether a file will never go, whatever its person does: 413 is what a proxy says of a part that is too large for it. */
 function hopeless(err: unknown): boolean {
-	return err instanceof Unreadable || (err instanceof ApiError && (err.code === "file_empty" || err.code === "file_too_large"));
+	return err instanceof Unreadable || (err instanceof ApiError && (err.code === "file_empty" || err.code === "file_too_large" || err.status === 413));
+}
+
+/** Waits for an answer, for so long at most, and no longer once signal says to stop. */
+function within<T>(answer: Promise<T>, patience: number, signal: AbortSignal): Promise<T> {
+	return new Promise((resolve, reject) => {
+		const leave = () => reject(new Error("no answer"));
+		const timer = setTimeout(leave, patience);
+		signal.addEventListener("abort", leave);
+		answer.then(resolve, reject).finally(() => {
+			clearTimeout(timer);
+			signal.removeEventListener("abort", leave);
+		});
+	});
 }
 
 /** Waits for some seconds, or until the connection or the person comes back. */
@@ -135,23 +154,23 @@ class Tries {
 		await pause(Math.min(2 ** this.waits++, longestWait), this.signal);
 	}
 
-	/** Calls until an answer comes: a call that the Cahut finds wrong stays wrong. */
-	async insist<T>(call: () => Promise<T>): Promise<T> {
+	/**
+	 * Calls until an answer comes within patience: a call that the Cahut finds
+	 * wrong stays wrong. late gets an answer that comes when nobody waits for
+	 * it any more.
+	 */
+	async insist<T>(call: () => Promise<T>, patience: number, late?: (answer: T) => void): Promise<T> {
 		for (;;) {
 			this.signal.throwIfAborted();
-			let timer = 0;
-			const late = new Promise<never>((_, reject) => {
-				timer = window.setTimeout(() => reject(new Error("no answer")), callPatience);
-			});
+			const answer = call();
 			try {
-				const answer = await Promise.race([call(), late]);
+				const got = await within(answer, patience, this.signal);
 				this.through();
-				return answer;
+				return got;
 			} catch (err) {
+				answer.then(late, () => undefined);
 				if (err instanceof ApiError && err.status === 400) throw err;
 				await this.after(err);
-			} finally {
-				clearTimeout(timer);
 			}
 		}
 	}
@@ -179,10 +198,10 @@ function ask(method: "GET" | "PUT", path: string, signal: AbortSignal, part?: Bl
 		x.onloadend = () => {
 			clearTimeout(timer);
 			signal.removeEventListener("abort", stop);
-			const said = x.response as { received?: number; error?: string; code?: string; values?: unknown } | null;
+			const said = x.response as { received?: number } | null;
 			if (x.status === 200 && typeof said?.received === "number") resolve(said.received);
 			else if (x.status === 0 || x.status === 200) reject(new Error("no answer"));
-			else reject(new ApiError(x.status, said?.error || x.statusText || String(x.status), said?.code, said?.values));
+			else reject(refused(x.status, said));
 		};
 		signal.addEventListener("abort", stop);
 		x.open(method, path);
@@ -267,13 +286,15 @@ class Uploads {
 		this.next();
 	};
 
-	/** Stops the files that go, as the page closes, and says so to whoever comes back to it. */
-	stop(): void {
-		for (const s of this.list.filter(isGoing)) {
+	/** Stops the files that go, as the page closes, says so to whoever comes back to it, and returns them. */
+	stop(): Sending[] {
+		const going = this.list.filter(isGoing);
+		for (const s of going) {
 			const job = this.jobs.get(s.key);
 			if (job) this.halt(s.key, job);
 			this.show(s.key, { state: "failed", error: say("upload_ended", null), again: true });
 		}
+		return going;
 	}
 
 	private halt(key: string, job: Job): void {
@@ -320,7 +341,12 @@ class Uploads {
 			this.show(key, { name, size: body.size });
 			// Read while the bytes go: it takes a moment, and nothing waits for it.
 			const frame = isVideo(file) ? firstFrame(file) : undefined;
-			const { upload, part_size } = await tries.insist(() => this.target.start({ name, size: body.size, originals, ...(replace && { replace }) }));
+			const { upload, part_size } = await tries.insist(
+				() => this.target.start({ name, size: body.size, originals, ...(replace && { replace }) }),
+				startPatience,
+				// Nothing will go to it: the file was canceled, or has another one.
+				({ upload }) => void this.target.cancel(upload).catch(() => undefined),
+			);
 			job.upload = upload;
 			if (signal.aborted) {
 				this.drop(job);
@@ -330,11 +356,10 @@ class Uploads {
 			await this.sendParts(key, body, upload, part_size, tries, signal);
 
 			const { jpeg, ...seen } = (await frame) ?? {};
-			// A video without its image is a video all the same.
-			if (jpeg) await ask("PUT", `${partsOf(upload)}/thumbnail`, signal, jpeg).catch(() => undefined);
+			if (jpeg) await this.sendFrame(key, upload, jpeg, tries, signal);
 			if (signal.aborted) return;
 			// Heard or not, an end that is asked twice gives the same file.
-			const added = await tries.insist(() => this.target.finish({ upload, ...seen }));
+			const added = await tries.insist(() => this.target.finish({ upload, ...seen }), finishPatience);
 			this.jobs.delete(key);
 			this.show(key, { state: "done", sent: body.size, added });
 		} catch (err) {
@@ -342,6 +367,24 @@ class Uploads {
 			this.drop(job);
 			this.show(key, { state: "failed", error: err instanceof Unreadable ? t.unreadable : explain(err), again: !hopeless(err) });
 		}
+	}
+
+	/** Sends the first image of a video. A video without it is a video all the same. */
+	private async sendFrame(key: string, upload: string, jpeg: Blob, tries: Tries, signal: AbortSignal): Promise<void> {
+		try {
+			for (;;) {
+				try {
+					await ask("PUT", `${partsOf(upload)}/thumbnail`, signal, jpeg);
+					break;
+				} catch (err) {
+					await tries.after(err);
+				}
+			}
+		} catch {
+			if (signal.aborted) return;
+		}
+		tries.through();
+		this.show(key, { state: "sending" });
 	}
 
 	private async sendParts(key: string, body: Blob, upload: string, size: number, tries: Tries, signal: AbortSignal): Promise<void> {
@@ -380,9 +423,9 @@ class Uploads {
 /** Those that have files on their way. */
 const busy = new Set<Uploads>();
 
-/** Stops every file on its way: the page closes, or its person signs out. */
-export function stopUploads(): void {
-	for (const u of [...busy]) u.stop();
+/** Stops every file on its way, and returns them: the page closes, or the session of its person ends. */
+export function stopUploads(): Sending[] {
+	return [...busy].flatMap((u) => u.stop());
 }
 
 /** Has the browser ask before it closes a page that sends files. */
