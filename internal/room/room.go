@@ -58,7 +58,7 @@ var (
 	// NotMember refuses the work of a Room to who is not in it. The uploads
 	// of files give it too, from this package, which theirs imports.
 	NotMember = operation.NewRefusalOf[OtherRoom]("not_in_room", operation.ErrForbidden,
-		"you are not in the Room {room}: its owners can add you")
+		"you are not in the Room {room}: only its members have access to it")
 )
 
 // NamedRoom fills the refusal of a Room that the person does not see.

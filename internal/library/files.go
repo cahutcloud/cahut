@@ -62,7 +62,8 @@ type RenameFileInput struct {
 
 // DeleteFileInput is the input of delete_file.
 type DeleteFileInput struct {
-	File string `json:"file" jsonschema:"the file, as room/name"`
+	File    string     `json:"file" jsonschema:"the file, as room/name"`
+	Changed *time.Time `json:"changed_at,omitempty" jsonschema:"its changed_at, as list_files gave it: a file that changed since is not deleted"`
 }
 
 // DeletedFile is the output of delete_file.
@@ -254,7 +255,7 @@ func fold(s string) string {
 		if unicode.Is(unicode.Mn, r) {
 			return -1
 		}
-		return unicode.ToLower(r)
+		return lower(r)
 	}, norm.NFD.String(s))
 }
 
@@ -290,6 +291,16 @@ func (s *Service) delete(ctx context.Context, c *operation.Call, in DeleteFileIn
 	a, f, err := change(ctx, c, in.File)
 	if err != nil {
 		return DeletedFile{}, err
+	}
+	if in.Changed != nil {
+		now, err := describe(ctx, c.Tx, f.ID)
+		if err != nil {
+			return DeletedFile{}, err
+		}
+		// As precise as the column, whose time list_files gives.
+		if store.FormatTime(*in.Changed) != store.FormatTime(now.Changed) {
+			return DeletedFile{}, errFileChanged(NamedFile{File: operation.Quoted(in.File)})
+		}
 	}
 	// The uploads that would replace it go with it, and what they sent too.
 	if _, err := c.Tx.ExecContext(ctx, "DELETE FROM library_files WHERE id = ?", f.ID); err != nil {

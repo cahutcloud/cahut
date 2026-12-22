@@ -480,6 +480,8 @@ export interface DeleteAccountInput {
 export interface DeleteFileInput {
   /** the file, as room/name */
   file: string;
+  /** its changed_at, as list_files gave it: a file that changed since is not deleted */
+  changed_at?: string;
 }
 
 export interface DeleteInput {
@@ -2458,7 +2460,7 @@ export interface CahutOperations {
   export_skill: { input: ExportInput; output: Export };
   /** The skills of this Cahut: how the user's team wants some tasks done, whatever the task, such as an e-mail, a report or a deck. Before a task, read with get_skill the skill whose description fits it, and follow it. Without query, list every skill that the user reads, their own included; with query, those whose name, description or text hold some words. */
   find_skills: { input: FindInput; output: Found };
-  /** Put in the library of its Room a file whose bytes have all arrived, and return it. Called again for the same upload, it returns the same file. */
+  /** Put in the library of its Room a file whose bytes have all arrived, and return it. Called again for the same upload, it returns that file as it is now, which someone may have renamed or replaced since. */
   finish_upload: { input: FinishInput; output: Added };
   /** Describe the person you act for: their handle, name, role in the Cahut and Rooms. */
   get_account: { input: GetAccountInput; output: Account };
@@ -2687,6 +2689,8 @@ export interface Refusals {
   every_window_too_long: null;
   /** three skills of this Cahut are for every Window, the most it may: take the mark off one of them before you give it to another */
   every_window_too_many: null;
+  /** file {file} changed since the changed_at given: look at it again with list_files */
+  file_changed: NamedFile;
   /** this file is empty: a library takes files that hold something */
   file_empty: null;
   /** name {name} is taken in the library of the Room {room}: choose another */
@@ -2747,7 +2751,7 @@ export interface Refusals {
   no_mail_to_invite: null;
   /** this Cahut sends no e-mail: an administrator of the Cahut can give you a new link */
   no_password_link: null;
-  /** you are not in the Room {room}: its owners can add you */
+  /** you are not in the Room {room}: only its members have access to it */
   not_in_room: OtherRoom;
   /** the password has {length} characters: use at most {limit} */
   password_too_long: Length;

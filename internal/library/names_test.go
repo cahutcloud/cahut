@@ -61,12 +61,20 @@ func TestNameKey(t *testing.T) {
 		{"İstanbul.jpg", "istanbul.jpg", true},
 		{"I\u0307stanbul.jpg", "istanbul.jpg", true},
 		{"STRAẞE.jpg", "straße.jpg", true},
+		{"ΟΔΟΣ.jpg", "οδος.jpg", true}, // the sigma that ends a word
+		{"ΟΔΟΣ.jpg", "οδοσ.jpg", true},
+		{"\u00B5m.jpg", "\u03BCm.jpg", true}, // the micro sign, and the letter mu
+		{"\u00B5m.jpg", "\u039Cm.jpg", true},
 		{"strasse.jpg", "straße.jpg", false},
 		{"ısı.jpg", "isi.jpg", false},
 		{"equipe.jpg", "équipe.jpg", false},
 	} {
 		if same := nameKey(tt.a) == nameKey(tt.b); same != tt.same {
 			t.Errorf("%q and %q are the same name: %t, want %t", tt.a, tt.b, same, tt.same)
+		}
+		// A search finds a name in all of its writings.
+		if tt.same && (!holds(tt.a, wordsOf(tt.b)) || !holds(tt.b, wordsOf(tt.a))) {
+			t.Errorf("a search of %q does not find %q, or the other way round", tt.a, tt.b)
 		}
 	}
 }

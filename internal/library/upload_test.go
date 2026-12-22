@@ -338,6 +338,11 @@ func TestFinishTwice(t *testing.T) {
 	if n := f.count(t, "SELECT count(*) FROM library_uploads WHERE content_id IS NOT NULL"); n != 0 {
 		t.Errorf("%d uploads still under way", n)
 	}
+	// The file is given as it is now, and not as this upload left it.
+	f.replace(t, f.olivier, "olivier/photo.jpg", "newer.jpg", "a newer photo")
+	if added, err := f.finish(FinishInput{Upload: upload}); err != nil || added.File.File != "olivier/photo.jpg" || added.Size != 13 {
+		t.Errorf("finish_upload once the file was replaced = %+v, %v", added, err)
+	}
 
 	// It takes no byte any more, and has nothing to say of its size.
 	if _, err := f.s.Receive(context.Background(), f.db, upload, 5, strings.NewReader("s")); err == nil {
@@ -430,6 +435,37 @@ func TestUploadEndsWithItsPerson(t *testing.T) {
 			if n := f.count(t, "SELECT content_id FROM library_files"); int64(n) != before.Content || string(f.read(t, before.UID)) != "former" {
 				t.Error("the file was replaced")
 			}
+		})
+	}
+}
+
+// TestFinishLooksAgainInItsTransaction has the person of an upload leave
+// once prepareFinish let it pass, and before the file enters the library.
+func TestFinishLooksAgainInItsTransaction(t *testing.T) {
+	for name, tt := range leaving {
+		if name == "suspended" {
+			continue // the registry looks again at it for every operation
+		}
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			upload := f.inMarketing(t, 5)
+			f.send(t, upload, 0, []byte("photo"))
+			added, err := operation.Do(context.Background(), f.r, &operation.Op[FinishInput, Added]{
+				Name:     "finish_upload",
+				Visitors: true,
+				PerFile:  true,
+				Prepare:  f.s.prepareFinish,
+				Run: func(ctx context.Context, c *operation.Call, in FinishInput) (Added, error) {
+					if _, err := c.Tx.ExecContext(ctx, tt.leave, f.camille.UserID); err != nil {
+						return Added{}, err
+					}
+					return f.s.finish(ctx, c, in)
+				},
+			}, holder, FinishInput{Upload: upload})
+			if err == nil {
+				t.Fatalf("finish_upload = %+v", added)
+			}
+			refused(t, err, tt.code)
 		})
 	}
 }

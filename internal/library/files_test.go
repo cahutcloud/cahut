@@ -314,7 +314,9 @@ func TestListFiles(t *testing.T) {
 		now = now.Add(time.Minute)
 		f.add(t, f.olivier, "", name, "12345")
 	}
-	f.add(t, f.olivier, "", "a.txt", "1") // at the same time as the one before
+	// At the same time as the one before, with a name that comes after its
+	// name: the index of the names would give it last.
+	f.add(t, f.olivier, "", "🚀.txt", "1")
 	f.add(t, f.camille, "", "equipe.jpg", "hers")
 
 	all, err := invoke[List](f, f.olivier, "list_files", ListInput{Room: "olivier"})
@@ -329,7 +331,7 @@ func TestListFiles(t *testing.T) {
 	}
 
 	for query, want := range map[string][]string{
-		"":              {"a.txt", "🎉.png", "tarifs-2026.pdf", "IMG_4213.HEIC", "Équipe à Lyon.jpg"},
+		"":              {"🚀.txt", "🎉.png", "tarifs-2026.pdf", "IMG_4213.HEIC", "Équipe à Lyon.jpg"},
 		"equipe":        {"Équipe à Lyon.jpg"},
 		"E\u0301QUIP":   {"Équipe à Lyon.jpg"},
 		"lyon équipe":   {"Équipe à Lyon.jpg"}, // the words, in any order
@@ -339,7 +341,7 @@ func TestListFiles(t *testing.T) {
 		"lyon paris":    {},
 		"🎉":             {"🎉.png"},
 		"_":             {"IMG_4213.HEIC"}, // no word: the characters themselves
-		"  ":            {"a.txt", "🎉.png", "tarifs-2026.pdf", "IMG_4213.HEIC", "Équipe à Lyon.jpg"},
+		"  ":            {"🚀.txt", "🎉.png", "tarifs-2026.pdf", "IMG_4213.HEIC", "Équipe à Lyon.jpg"},
 	} {
 		for i := range want {
 			want[i] = "olivier/" + want[i]
@@ -351,7 +353,7 @@ func TestListFiles(t *testing.T) {
 
 	// The total and the size count what the limit leaves out.
 	got, err := invoke[List](f, f.olivier, "list_files", ListInput{Query: ".", Limit: 1})
-	if err != nil || len(got.Files) != 1 || got.Files[0].File != "olivier/a.txt" || got.Total != 5 || got.Size != 21 {
+	if err != nil || len(got.Files) != 1 || got.Files[0].File != "olivier/🚀.txt" || got.Total != 5 || got.Size != 21 {
 		t.Errorf("list_files with a limit = %+v, %v", got, err)
 	}
 	for _, limit := range []int{-1, MaxFiles + 1} {
@@ -488,6 +490,29 @@ func TestReplaceKeepsTheName(t *testing.T) {
 	}
 }
 
+// TestCanceledReplacementNamesItsFile checks that the Logbook says which
+// file was to be replaced, by the name that it has now, and not the name of
+// what was sent.
+func TestCanceledReplacementNamesItsFile(t *testing.T) {
+	f := setup(t)
+	f.marketing(t)
+	f.add(t, f.olivier, "marketing", "equipe.jpg", "former")
+	upload := f.uploading(t, f.camille, "marketing/equipe.jpg", "IMG_1.jpg", "newer")
+	if _, err := invoke[File](f, f.olivier, "rename_file", RenameFileInput{File: "marketing/equipe.jpg", Name: "team.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.cancel(upload); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := logbook.List(context.Background(), f.db.Read, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Operation != "cancel_upload" || entries[0].Target != "marketing/team.jpg" || entries[0].UserHandle != "camille" {
+		t.Errorf("the entry of the cancellation: %+v", entries)
+	}
+}
+
 // TestReplaceAFileThatChanged ends a replacement after its file was
 // renamed, replaced or deleted by someone else.
 func TestReplaceAFileThatChanged(t *testing.T) {
@@ -585,6 +610,68 @@ func TestDeleteAFileThatAWindowShows(t *testing.T) {
 	}
 	if n := f.count(t, "SELECT count(*) FROM window_files WHERE content_id = ? AND file_id IS NULL", shown.Content); n != 1 {
 		t.Error("the Window lost its file, or still names the one that was deleted")
+	}
+}
+
+// TestDeleteAFileThatChanged deletes a file as list_files showed it, and
+// not what came in its place since.
+func TestDeleteAFileThatChanged(t *testing.T) {
+	f := setup(t)
+	now := time.Date(2026, 12, 22, 10, 0, 0, 120_456_789, time.UTC) // the Cahut keeps its milliseconds
+	f.r.Now = func() time.Time { return now }
+	f.add(t, f.olivier, "", "equipe.jpg", "former")
+	f.add(t, f.olivier, "", "tour.jpg", "tour")
+	// shown returns the changed_at of each file, as the console reads it.
+	shown := func() map[string]json.RawMessage {
+		t.Helper()
+		out, err := invoke[List](f, f.olivier, "list_files", ListInput{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var list struct {
+			Files []struct {
+				File    string          `json:"file"`
+				Changed json.RawMessage `json:"changed_at"`
+			} `json:"files"`
+		}
+		b, _ := json.Marshal(out)
+		if err := json.Unmarshal(b, &list); err != nil {
+			t.Fatal(err)
+		}
+		at := map[string]json.RawMessage{}
+		for _, file := range list.Files {
+			at[file.File] = file.Changed
+		}
+		return at
+	}
+	del := func(file string, at json.RawMessage) error {
+		_, err := invoke[DeletedFile](f, f.olivier, "delete_file", map[string]any{"file": file, "changed_at": at})
+		return err
+	}
+
+	before := shown()
+	now = now.Add(time.Millisecond)
+	f.replace(t, f.olivier, "olivier/equipe.jpg", "", "newer")
+	refused(t, del("olivier/equipe.jpg", before["olivier/equipe.jpg"]), "file_changed")
+	// Another file that took the name is not the one that was shown either.
+	if _, err := invoke[File](f, f.olivier, "rename_file", RenameFileInput{File: "olivier/tour.jpg", Name: "lyon.jpg"}); err != nil {
+		t.Fatal(err)
+	}
+	f.add(t, f.olivier, "", "tour.jpg", "another")
+	refused(t, del("olivier/tour.jpg", before["olivier/tour.jpg"]), "file_changed")
+	if n := f.count(t, "SELECT count(*) FROM library_files"); n != 3 || len(f.onDisk(t)) != 3 {
+		t.Errorf("%d files in the library, and %d on the disk, want 3", n, len(f.onDisk(t)))
+	}
+
+	// A new name changes nothing of what was shown.
+	for file, at := range map[string]json.RawMessage{
+		"olivier/lyon.jpg":   before["olivier/tour.jpg"],
+		"olivier/equipe.jpg": shown()["olivier/equipe.jpg"],
+		"olivier/tour.jpg":   json.RawMessage(`"2026-12-22T11:00:00.121999+01:00"`), // another writing of the same time
+	} {
+		if err := del(file, at); err != nil {
+			t.Errorf("delete_file %s, unchanged since %s: %v", file, at, err)
+		}
 	}
 }
 

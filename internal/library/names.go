@@ -93,11 +93,24 @@ func numbered(name string, n int) string {
 // nameKey returns what two names of a library may not share: the name
 // composed and in lowercase, for macOS decomposes the names of its files,
 // and people write them in any case. Each letter has the lowercase that
-// Unicode gives it alone, in no language, as the paths of a Window are
-// compared: İ is an i as I is, the Turkish ı is another letter, and ß is not
-// ss. Lowercase may compose what uppercase does not.
+// Unicode gives it alone, in no language: İ is an i as I is, the Turkish ı
+// is another letter, and ß is not ss. Lowercase may compose what uppercase
+// does not.
 func nameKey(name string) string {
-	return norm.NFC.String(strings.ToLower(norm.NFC.String(name)))
+	return norm.NFC.String(strings.Map(lower, norm.NFC.String(name)))
+}
+
+// lower returns the lowercase of r, and one for the letters that have two
+// under one uppercase: ς ends the Greek words that σ does not, and the micro
+// sign is a mu.
+func lower(r rune) rune {
+	switch r {
+	case 'ς':
+		return 'σ'
+	case '\u00B5':
+		return '\u03BC'
+	}
+	return unicode.ToLower(r)
 }
 
 // freeName returns the name that a file called name takes in the Room room:

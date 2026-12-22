@@ -102,7 +102,7 @@ func (s *Service) registerUploads(r *operation.Registry) {
 		Name:  "finish_upload",
 		Title: "Finish sending a file",
 		Description: "Put in the library of its Room a file whose bytes have all arrived, and return it. " +
-			"Called again for the same upload, it returns the same file.",
+			"Called again for the same upload, it returns that file as it is now, which someone may have renamed or replaced since.",
 		PeopleOnly: true,
 		Visitors:   true,
 		PerFile:    true,

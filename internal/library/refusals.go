@@ -16,15 +16,19 @@ var (
 		"this upload is unknown, or it ended: start it again")
 )
 
-// The refusals of a file that a call names, and of its new name.
+// The refusals of a file that a call names, of what it became since it was
+// listed, and of its new name.
 var (
 	errFileNotFound = operation.NewRefusalOf[NamedFile]("file_not_found", operation.ErrNotFound,
 		"no file {file}: list_files gives the names of the files of a Room")
+	errFileChanged = operation.NewRefusalOf[NamedFile]("file_changed", operation.ErrInvalid,
+		"file {file} changed since the changed_at given: look at it again with list_files")
 	errFileNameTaken = operation.NewRefusalOf[TakenName]("file_name_taken", operation.ErrInvalid,
 		"name {name} is taken in the library of the Room {room}: choose another")
 )
 
-// NamedFile fills the refusal of a file that the library does not hold.
+// NamedFile fills the refusals of a file that the library does not hold, or
+// not as the call describes it.
 type NamedFile struct {
 	File operation.Quoted `json:"file" jsonschema:"the file, as the call named it"`
 }

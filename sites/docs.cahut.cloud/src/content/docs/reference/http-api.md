@@ -84,6 +84,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `email_taken` | `email` | {email} is already the e-mail address of another person of this Cahut |
 | `every_window_too_long` |  | A skill for every Window holds a SKILL.md of 16 KiB at most, since AIs receive it whole when they publish a Window: shorten it, and move the details into its files, which it names |
 | `every_window_too_many` |  | Three skills of this Cahut are for every Window, the most it may: take the mark off one of them before you give it to another |
+| `file_changed` | `file` | File {file} changed since the changed_at given: look at it again with list_files |
 | `file_empty` |  | This file is empty: a library takes files that hold something |
 | `file_name_taken` | `name`, `room` | Name {name} is taken in the library of the Room {room}: choose another |
 | `file_not_found` | `file` | No file {file}: list_files gives the names of the files of a Room |
@@ -114,7 +115,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `no_mail` |  | This Cahut sends no e-mail: an administrator of the Cahut sets its relay first, on the page E-mail of the console |
 | `no_mail_to_invite` |  | This Cahut sends no e-mail: give them the address of the Window yourself, with its Key if it has one |
 | `no_password_link` |  | This Cahut sends no e-mail: an administrator of the Cahut can give you a new link |
-| `not_in_room` | `room` | You are not in the Room {room}: its owners can add you |
+| `not_in_room` | `room` | You are not in the Room {room}: only its members have access to it |
 | `password_too_long` | `length`, `limit` | The password has {length} characters: use at most {limit} |
 | `password_too_short` | `length`, `limit` | The password has {length} characters: use at least {limit} |
 | `report_decided` | `report` | Report {report} is decided already: list_reports gives those that wait |
