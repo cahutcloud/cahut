@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,8 +125,7 @@ func TestPublishAndGet(t *testing.T) {
 	if index.Path != "index.html" || index.Type != "text/html; charset=utf-8" || index.Content != "<h1>Q3</h1>" || index.Encoding != "utf-8" {
 		t.Errorf("index.html = %+v", index)
 	}
-	png, _ := base64.StdEncoding.DecodeString(logo.Content)
-	if logo.Path != "img/logo.png" || logo.Encoding != "base64" || len(png) != 8 {
+	if logo.Path != "img/logo.png" || logo.Size != 8 || logo.Type != "image/png" || logo.Content != "" {
 		t.Errorf("img/logo.png = %+v", logo)
 	}
 
@@ -137,6 +137,87 @@ func TestPublishAndGet(t *testing.T) {
 		entries[3].Outcome != logbook.OK || !strings.Contains(entries[3].Detail, "2 files") ||
 		entries[0].Operation != "get_window" || entries[0].Target != "olivier/revue-du-3e-trimestre" {
 		t.Errorf("logbook = %+v", entries[:4])
+	}
+}
+
+// TestGetWindowPaths checks that get_window gives the content of the files
+// that paths names, whatever they are, and with include_content that of the
+// text files.
+func TestGetWindowPaths(t *testing.T) {
+	f := setup(t)
+	latin := "<p>caf\xe9</p>"
+	publishFiles(t, f, map[string]string{"index.html": composePage, "css/a.css": composeStyle, "img/a.png": composeImage, "old.html": latin})
+	inBase64 := func(s string) string { return "base64 " + base64.StdEncoding.EncodeToString([]byte(s)) }
+	for name, tt := range map[string]struct {
+		args string
+		want map[string]string // the encoding and the content of each file that comes with it
+	}{
+		"nothing asked":       {``, nil},
+		"a style sheet":       {`, "paths": ["css/a.css"]`, map[string]string{"css/a.css": "utf-8 " + composeStyle}},
+		"an image":            {`, "paths": ["img/a.png"]`, map[string]string{"img/a.png": inBase64(composeImage)}},
+		"a page not in UTF-8": {`, "paths": ["old.html"]`, map[string]string{"old.html": inBase64(latin)}},
+		"two files, one twice": {`, "paths": ["index.html", "img/a.png", "index.html"]`,
+			map[string]string{"index.html": "utf-8 " + composePage, "img/a.png": inBase64(composeImage)}},
+		"the text files":                 {`, "include_content": true`, map[string]string{"index.html": "utf-8 " + composePage, "css/a.css": "utf-8 " + composeStyle}},
+		"paths win over include_content": {`, "include_content": true, "paths": ["img/a.png"]`, map[string]string{"img/a.png": inBase64(composeImage)}},
+	} {
+		out, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/q3"`+tt.args+`}`)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		var paths []string
+		got := map[string]string{}
+		for _, file := range out.(Detail).Files {
+			paths = append(paths, file.Path)
+			if file.Size == 0 || file.Type == "" {
+				t.Errorf("%s: %+v, want its size and its type", name, file)
+			}
+			if file.Content != "" || file.Encoding != "" {
+				got[file.Path] = file.Encoding + " " + file.Content
+			}
+		}
+		if !slices.Equal(paths, []string{"css/a.css", "img/a.png", "index.html", "old.html"}) {
+			t.Errorf("%s: files = %q, want them all", name, paths)
+		}
+		if !maps.Equal(got, tt.want) {
+			t.Errorf("%s: contents = %q, want %q", name, got, tt.want)
+		}
+	}
+
+	_, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/q3", "paths": ["index.html", "css/none.css"]}`)
+	if !errors.Is(err, operation.ErrNotFound) || !strings.Contains(err.Error(), `"css/none.css"`) {
+		t.Errorf("a path that the Window does not hold: err = %v, want ErrNotFound that names it", err)
+	}
+}
+
+// TestGetWindowBoundsContents checks that a call returns MaxContent of
+// contents at most.
+func TestGetWindowBoundsContents(t *testing.T) {
+	f := setup(t)
+	half := strings.Repeat("x", MaxContent/2)
+	publishFiles(t, f, map[string]string{"index.html": composePage, "a.css": half, "b.css": half, "c.bin": half + half})
+	get := func(args string) error {
+		_, err := f.invoke(t, f.olivier, "get_window", `{"window": "olivier/q3", `+args+`}`)
+		return err
+	}
+	for name, args := range map[string]string{
+		"paths":           `"paths": ["index.html", "a.css", "b.css"]`,
+		"include_content": `"include_content": true`,
+	} {
+		if err := get(args); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "name fewer files in paths") {
+			t.Errorf("%s of more than 4 MiB: err = %v, want ErrInvalid that asks for fewer files", name, err)
+		}
+	}
+	for name, args := range map[string]string{
+		"two files that hold 4 MiB": `"paths": ["a.css", "b.css"]`,
+		"a file twice":              `"paths": ["a.css", "a.css", "a.css"]`,
+		"a file of 4 MiB":           `"paths": ["c.bin"]`,
+		"no content":                `"include_content": false`,
+	} {
+		if err := get(args); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

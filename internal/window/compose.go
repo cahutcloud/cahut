@@ -62,7 +62,7 @@ func (s *Service) compose(id int64, version int, files []File, edits []Edit, rem
 	}
 
 	dir := s.Dir(id, version)
-	held, err := listFiles(dir, false)
+	held, err := listFiles(dir)
 	if err != nil {
 		return composed{}, err
 	}

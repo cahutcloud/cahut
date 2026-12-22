@@ -2146,8 +2146,10 @@ export interface WindowFileInfo {
 export interface WindowGetInput {
   /** the Window's id or address, or its Room and its name as room/name */
   window: string;
-  /** also return the content of each file */
+  /** also return the content of its text files */
   include_content?: boolean;
+  /** return the content of these files only */
+  paths?: string[];
 }
 
 export interface WindowList {

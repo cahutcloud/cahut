@@ -875,8 +875,9 @@ func (s *Service) Dir(id int64, version int) string {
 
 // GetInput is the input of get_window.
 type GetInput struct {
-	Window         string `json:"window" jsonschema:"the Window's id or address, or its Room and its name as room/name"`
-	IncludeContent bool   `json:"include_content,omitempty" jsonschema:"also return the content of each file"`
+	Window         string   `json:"window" jsonschema:"the Window's id or address, or its Room and its name as room/name"`
+	IncludeContent bool     `json:"include_content,omitempty" jsonschema:"also return the content of its text files"`
+	Paths          []string `json:"paths,omitempty" jsonschema:"return the content of these files only"`
 }
 
 // Detail is the output of get_window.
@@ -930,9 +931,15 @@ func (s *Service) get(ctx context.Context, c *operation.Call, in GetInput) (Deta
 	if err != nil {
 		return Detail{}, err
 	}
-	files, err := listFiles(s.Dir(w[0].id, w[0].Version), in.IncludeContent)
+	dir := s.Dir(w[0].id, w[0].Version)
+	files, err := listFiles(dir)
 	if err != nil {
 		return Detail{}, err
+	}
+	if in.IncludeContent || len(in.Paths) > 0 {
+		if err := readContents(dir, files, in.Paths); err != nil {
+			return Detail{}, err
+		}
 	}
 	links, standing, err := linksOf(ctx, c.Tx, w[0].id, c.Now)
 	if err != nil {

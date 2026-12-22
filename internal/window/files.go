@@ -68,6 +68,10 @@ const (
 	MaxSize  = 32 << 20 // bytes, all files decoded
 )
 
+// MaxContent is the most that get_window returns of the contents of files,
+// in bytes, before the base64 of those that are not text.
+const MaxContent = 4 << 20
+
 // errTooLarge refuses a version whose files pass MaxSize.
 var errTooLarge = operation.Invalidf("files total more than %d MiB", MaxSize>>20)
 
@@ -298,9 +302,8 @@ func createFile(root *os.Root, name string, r io.Reader) error {
 	return f.Close()
 }
 
-// listFiles lists the files under dir, with their contents if asked. Text
-// comes back as UTF-8, anything else in base64.
-func listFiles(dir string, content bool) ([]FileInfo, error) {
+// listFiles lists the files under dir, without their contents.
+func listFiles(dir string) ([]FileInfo, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, err
@@ -317,22 +320,62 @@ func listFiles(dir string, content bool) ([]FileInfo, error) {
 		if err != nil {
 			return err
 		}
-		f := FileInfo{Path: p, Size: info.Size(), Type: mediaType(p)}
-		if content {
-			data, err := fs.ReadFile(fsys, p)
-			if err != nil {
-				return err
-			}
-			if utf8.Valid(data) && isText(f.Type) {
-				f.Content, f.Encoding = string(data), "utf-8"
-			} else {
-				f.Content, f.Encoding = base64.StdEncoding.EncodeToString(data), "base64"
-			}
-		}
-		files = append(files, f)
+		files = append(files, FileInfo{Path: p, Size: info.Size(), Type: mediaType(p)})
 		return nil
 	})
 	return files, err
+}
+
+// readContents fills in the contents of the files at paths, among files,
+// which listFiles gave for dir: text as UTF-8, anything else in base64.
+// Without paths, it fills in those of every text file, and leaves the others
+// as they are.
+func readContents(dir string, files []FileInfo, paths []string) error {
+	held := make(map[string]*FileInfo, len(files))
+	for i := range files {
+		held[files[i].Path] = &files[i]
+	}
+	asked := map[string]*FileInfo{}
+	for _, p := range paths {
+		f, ok := held[p]
+		if !ok {
+			return operation.NotFoundf("the Window has no file %q", p)
+		}
+		asked[p] = f
+	}
+	if len(paths) == 0 {
+		for p, f := range held {
+			if isText(f.Type) {
+				asked[p] = f
+			}
+		}
+	}
+	var size int64
+	for _, f := range asked {
+		size += f.Size
+	}
+	if size > MaxContent {
+		return operation.Invalidf("the files asked for hold %d bytes, more than the %d that a call returns: name fewer files in paths", size, MaxContent)
+	}
+
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for p, f := range asked {
+		data, err := root.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		switch {
+		case isText(f.Type) && utf8.Valid(data):
+			f.Content, f.Encoding = string(data), "utf-8"
+		case len(paths) > 0:
+			f.Content, f.Encoding = base64.StdEncoding.EncodeToString(data), "base64"
+		}
+	}
+	return nil
 }
 
 func mediaType(p string) string {

@@ -2154,7 +2154,8 @@ Title: Describe a Window. Annotations: `readOnlyHint: true`, `destructiveHint: f
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `window` | string | yes | the Window's id or address, or its Room and its name as room/name |
-| `include_content` | boolean | no | also return the content of each file |
+| `include_content` | boolean | no | also return the content of its text files |
+| `paths` | array of strings or null | no | return the content of these files only |
 
 <details>
 <summary>JSON Schema</summary>
@@ -2164,8 +2165,18 @@ Title: Describe a Window. Annotations: `readOnlyHint: true`, `destructiveHint: f
   "additionalProperties": false,
   "properties": {
     "include_content": {
-      "description": "also return the content of each file",
+      "description": "also return the content of its text files",
       "type": "boolean"
+    },
+    "paths": {
+      "description": "return the content of these files only",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
     },
     "window": {
       "description": "the Window's id or address, or its Room and its name as room/name",

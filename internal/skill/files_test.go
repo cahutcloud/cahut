@@ -28,7 +28,7 @@ func (g *gated) publishFiles(who operation.Actor, files []window.File, follows .
 // get_window gives them to who.
 func (g *gated) fileOf(t *testing.T, who operation.Actor, id, path string) []byte {
 	t.Helper()
-	out, err := g.call(who, "get_window", map[string]any{"window": id, "include_content": true})
+	out, err := g.call(who, "get_window", map[string]any{"window": id, "paths": []string{path}})
 	if err != nil {
 		t.Fatal(err)
 	}
