@@ -127,6 +127,7 @@ func describe(ctx context.Context, q account.RowQuerier, id int64) (File, error)
 type Found struct {
 	ID, Content, Size int64
 	UID, Name, Type   string // the UID is that of its content
+	Thumbnail         bool   // it has one
 }
 
 // Find returns the file that ref names, as room/name, in a Room that the
@@ -152,9 +153,10 @@ func locate(ctx context.Context, c *operation.Call, ref string) (room.Access, Fo
 	}
 	var f Found
 	err = c.Tx.QueryRowContext(ctx, `
-		SELECT f.id, f.content_id, c.size, c.uid, f.name, c.type
+		SELECT f.id, f.content_id, c.size, c.uid, f.name, c.type, c.thumbnail
 		FROM library_files f JOIN library_contents c ON c.id = f.content_id
-		WHERE f.room_id = ? AND f.name_key = ?`, a.ID, nameKey(clean(name))).Scan(&f.ID, &f.Content, &f.Size, &f.UID, &f.Name, &f.Type)
+		WHERE f.room_id = ? AND f.name_key = ?`, a.ID, nameKey(clean(name))).
+		Scan(&f.ID, &f.Content, &f.Size, &f.UID, &f.Name, &f.Type, &f.Thumbnail)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = errFileNotFound(NamedFile{File: operation.Quoted(ref)})
 	}

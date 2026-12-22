@@ -642,6 +642,20 @@ export interface FilePath {
   path: string;
 }
 
+export interface FilePreview {
+  /** the file, as room/name */
+  file: string;
+  /** the path of its thumbnail, a JPEG, on the domain of the Cahut; absent when it has none */
+  thumbnail?: string;
+  /** the path of the file itself, such as /-/file/<capability>/team.jpg */
+  open: string;
+}
+
+export interface FilePreviews {
+  /** the addresses of the files asked for that are in your Rooms, in the same order */
+  previews: FilePreview[];
+}
+
 export interface FindInput {
   /** words that the name, the description or the text of the skills hold, whatever their case and accents; every skill without it */
   query?: string;
@@ -1276,6 +1290,11 @@ export interface Preview {
 }
 
 export type PreviewCatalogInput = Record<string, never>;
+
+export interface PreviewFilesInput {
+  /** the files to show, as room/name, at most 100 */
+  files: string[];
+}
 
 export interface PreviewInput {
   /** the Windows to preview, by their address or as room/name, at most 100 */
@@ -2481,6 +2500,8 @@ export interface CahutOperations {
   open_invitation: { input: InvitationCodeInput; output: InvitationOpening };
   /** Open the Window of a share link, from the page of the link: spend one of its openings, and give a pass. */
   open_share_link: { input: OpenShareLinkInput; output: ShareLinkOpening };
+  /** Get the addresses that show files of your Rooms in the console, and their thumbnails: each opens one file, while your session lasts and you are in its Room, and four hours at most. */
+  preview_files: { input: PreviewFilesInput; output: FilePreviews };
   /** Get the frame that shows, in the console, the Window of a report that waits, whatever its access, for four hours at most. The members of its Room read in the Logbook that a moderator opened it. For the moderators of this Cahut. */
   preview_reported_window: { input: PreviewReportedInput; output: ReportedPreview };
   /** Show the catalog of the skills of this Cahut as AIs receive it in the description of find_skills, the bytes it takes, its budget, and the skills that do not fit. For the administrators of the Cahut. */

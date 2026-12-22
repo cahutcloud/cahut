@@ -28,8 +28,10 @@ import (
 
 // What lies next to the file of a content, under its uid and one of these.
 const (
-	// thumbSuffix is for its thumbnail, which the server alone writes.
+	// thumbSuffix is for its thumbnail, a JPEG, which the server alone
+	// writes.
 	thumbSuffix = ".thumb"
+	thumbType   = "image/jpeg"
 	// firstSuffix is for the first image of a video, as the browser that
 	// sends it drew it: the end of the upload makes the thumbnail from it,
 	// and nothing serves it.

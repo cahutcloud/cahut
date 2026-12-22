@@ -49,6 +49,7 @@ func NewService(dir, base, console string, key []byte) *Service {
 func (s *Service) Register(r *operation.Registry) {
 	s.registerFiles(r)
 	s.registerUploads(r)
+	s.registerAddresses(r)
 }
 
 // Dir returns the folder of the library.

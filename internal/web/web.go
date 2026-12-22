@@ -24,6 +24,7 @@ import (
 	"cahut.cloud/internal/cahut"
 	"cahut.cloud/internal/card"
 	"cahut.cloud/internal/console"
+	"cahut.cloud/internal/library"
 	"cahut.cloud/internal/notice"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/server"
@@ -229,6 +230,9 @@ func New(srv *server.Server, cfg Config, log *slog.Logger) *Server {
 	s.mux.HandleFunc("GET /-/frame/{capability}/{file...}", s.serveFrame)
 	s.mux.HandleFunc("POST /-/frame/{capability}/"+window.DataPath+"{rest...}", s.serveFrameData)
 	s.mux.HandleFunc("OPTIONS /-/frame/{capability}/"+window.DataPath+"{rest...}", preflightData)
+	// The files of the libraries of Rooms, for the console. See
+	// docs/adr/0067-a-library-of-files-in-each-room.md.
+	s.mux.HandleFunc("GET "+library.FilePrefix+"{capability}/{name}", s.serveFile)
 	s.mux.HandleFunc("GET "+window.PermanentPrefix+"{id}", s.servePermanent)
 	s.mux.HandleFunc("GET "+window.PermanentPrefix+"{id}/{file...}", s.servePermanent)
 	s.mux.HandleFunc("GET "+CardPath+"{file}", s.serveCard)
