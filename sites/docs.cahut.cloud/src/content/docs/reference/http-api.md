@@ -45,7 +45,7 @@ The files of the library of a Room come in parts. `start_upload` takes the name 
 | `GET /-/upload-part/<upload>` | Says how many bytes the Cahut received, to go on after a cut |
 | `PUT /-/upload-part/<upload>/thumbnail` | Gives the first image of a video, a JPEG of 512 KiB at most |
 
-Each answers `{"received": 3145728}`, with `error` and `code` when it fails. A part has the size that suits its sender, 8 MiB as `start_upload` advises, and as long as it takes: the server cuts it once no byte came for 60 seconds, and keeps what arrived. It answers 409 Conflict to a part that starts elsewhere than where the upload stands, or that comes during another one: go on from `received`. An upload left unfinished is erased after 24 hours.
+Each answers `{"received": 3145728}`, with `error` and `code` when it fails. A part has the size that suits its sender, 8 MiB as `start_upload` advises, and as long as it takes: the server cuts it once no byte came for 60 seconds, and keeps what arrived. It answers 409 Conflict to a part that starts elsewhere than where the upload stands, or that comes during another one, and 503 Service Unavailable when it stops: go on from `received`. An upload left unfinished is erased after 24 hours.
 
 ## Errors
 

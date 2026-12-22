@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -253,5 +254,26 @@ func TestForgetWithoutALibrary(t *testing.T) {
 	f := setup(t)
 	if n, err := f.s.Forget(context.Background(), f.db, time.Now()); err != nil || n != 0 {
 		t.Errorf("Forget = %d, %v", n, err)
+	}
+}
+
+// TestIndexes checks that deleting a content or a file looks at the rows
+// that refer to it, and not at every row: SQLite reads them for each one
+// that goes, and a Room goes with all of its files.
+func TestIndexes(t *testing.T) {
+	f := setup(t)
+	for table, columns := range map[string][]string{
+		"library_files":   {"content_id"},
+		"library_uploads": {"content_id", "file_id", "replaces"},
+		"window_files":    {"content_id", "file_id"},
+	} {
+		for _, column := range columns {
+			var id, parent, unused int
+			var plan string
+			err := f.db.Read.QueryRowContext(context.Background(), "EXPLAIN QUERY PLAN SELECT 1 FROM "+table+" WHERE "+column+" = 1").Scan(&id, &parent, &unused, &plan)
+			if err != nil || !strings.HasPrefix(plan, "SEARCH") {
+				t.Errorf("%s by %s: %q, %v, want a search in an index", table, column, plan, err)
+			}
+		}
 	}
 }

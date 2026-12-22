@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -196,7 +197,7 @@ func slowPart(t *testing.T, f *fixture, c *http.Client, url, upload string, size
 		}
 		defer resp.Body.Close()
 		raw, _ := io.ReadAll(resp.Body)
-		r := apiResponse{status: resp.StatusCode, raw: string(raw)}
+		r := apiResponse{status: resp.StatusCode, proto: resp.Proto, raw: string(raw)}
 		_ = json.Unmarshal(raw, &r.body)
 		answer <- r
 	}()
@@ -300,6 +301,123 @@ func TestUploadOutlivesTheReadTimeout(t *testing.T) {
 				t.Errorf("the rest of a part that fell silent = %d %s", r.status, r.raw)
 			}
 		})
+	}
+}
+
+// TestShutdownDuringAPart stops the server while a part arrives: it stops at
+// once and cleanly, as an update asks, and the upload goes on afterwards.
+func TestShutdownDuringAPart(t *testing.T) {
+	for _, proto := range []string{"HTTP/1.1", "HTTP/2.0"} {
+		t.Run(proto, func(t *testing.T) { testShutdownDuringAPart(t, proto == "HTTP/2.0") })
+	}
+}
+
+func testShutdownDuringAPart(t *testing.T, http2 bool) {
+	f := setup(t)
+	camille := activate(t, f, f.ts, "camille", false)
+	photo := aPhoto(256 << 10)
+	upload := startUpload(t, f, camille, "photo.jpg", len(photo))
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := f.web.httpServer(ln.Addr().String(), f.web)
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	done := make(chan error, 1)
+	url, transport := "http://"+ln.Addr().String(), http.RoundTripper(&http.Transport{})
+	listen := func() error { return srv.Serve(ln) }
+	if http2 {
+		// The certificate of another server for tests, and a client that
+		// trusts it.
+		ts := httptest.NewUnstartedServer(nil)
+		ts.EnableHTTP2 = true
+		ts.StartTLS()
+		defer ts.Close()
+		srv.TLSConfig = &tls.Config{Certificates: ts.TLS.Certificates, MinVersion: tls.VersionTLS12}
+		url, transport = "https://"+ln.Addr().String(), ts.Client().Transport
+		listen = func() error { return srv.ServeTLS(ln, "", "") }
+	}
+	go func() { done <- serve(ctx, srv, listen) }()
+
+	client := &http.Client{Transport: rewrite{host: "localhost", next: transport}}
+	defer client.CloseIdleConnections()
+	phone, answer := slowPart(t, f, client, url, upload, len(photo))
+	if _, err := io.WriteString(phone, photo[:128<<10]); err != nil {
+		t.Fatal(err)
+	}
+	for received(t, f, upload) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	stop()
+	begun := time.Now()
+	select {
+	case err := <-done:
+		if err != nil || time.Since(begun) > 3*time.Second {
+			t.Errorf("the server stopped after %v: %v", time.Since(begun), err)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the server waits for the part")
+	}
+	if r := <-answer; r.status != http.StatusServiceUnavailable || r.body["received"] == nil || (r.proto == "HTTP/2.0") != http2 {
+		t.Errorf("the part = %d %s, want 503 and what arrived", r.status, r.raw)
+	}
+	phone.Close()
+
+	// The server that starts again reads the same disk and the same
+	// database.
+	again := New(f.srv, f.web.cfg, f.web.log)
+	t.Cleanup(func() { again.Close() })
+	f.web, f.ts = again, httptest.NewServer(again)
+	t.Cleanup(f.ts.Close)
+	at := received(t, f, upload)
+	if r := sendPart(t, f, upload, at, photo[at:]); at == 0 || r.status != http.StatusOK {
+		t.Fatalf("the rest, from %d = %d %s", at, r.status, r.raw)
+	}
+	if r := finishUpload(t, f, upload); r.status != http.StatusOK || !bytes.Equal(onDisk(t, f), []byte(photo)) {
+		t.Errorf("finish_upload = %d %s", r.status, r.raw)
+	}
+}
+
+// TestSuspendedCahutRefusesParts checks that whoever sends a file to a
+// suspended Cahut reads why it stops, in JSON as ever, before anything else.
+func TestSuspendedCahutRefusesParts(t *testing.T) {
+	f := setup(t)
+	camille := activate(t, f, f.ts, "camille", false)
+	upload := startUpload(t, f, camille, "photo.jpg", 5)
+	if r := sendPart(t, f, upload, 0, "phot"); r.status != http.StatusOK {
+		t.Fatalf("a part = %d %s", r.status, r.raw)
+	}
+	if _, err := f.open(t, "localhost").Registry.Invoke(context.Background(), "suspend_cahut", admin, []byte(`{"reason": "Unpaid invoice"}`)); err != nil {
+		t.Fatal(err)
+	}
+	for name, r := range map[string]apiResponse{
+		"a part":                sendPart(t, f, upload, 4, "o"),
+		"where it stands":       call(t, f, f.ts, http.MethodGet, "localhost", "/-/upload-part/"+upload, "", ""),
+		"a thumbnail":           call(t, f, f.ts, http.MethodPut, "localhost", "/-/upload-part/"+upload+"/thumbnail", "", "jpeg"),
+		"a part of nobody":      sendPart(t, f, "made-up", 0, "photo"),
+		"the end, too early":    finishUpload(t, f, upload),
+		"the end of nobody's":   finishUpload(t, f, "made-up"),
+		"the end that gives up": call(t, f, f.ts, http.MethodPost, "localhost", "/console/api/cancel_upload", "", `{"upload": "`+upload+`"}`),
+	} {
+		if r.status != http.StatusForbidden || r.body["code"] != "cahut_suspended" || r.header.Get("Content-Type") != "application/json" {
+			t.Errorf("%s = %d %s, want 403 cahut_suspended in JSON", name, r.status, r.raw)
+		}
+	}
+	// Nothing else opens under that path.
+	for _, path := range []string{"/-/upload-part/", "/-/upload-part/a/b/c"} {
+		if resp, body := f.get(t, "localhost", http.MethodGet, path); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s = %d %s, want 404", path, resp.StatusCode, body)
+		}
+	}
+	if _, err := f.open(t, "localhost").Registry.Invoke(context.Background(), "resume_cahut", admin, []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if r := sendPart(t, f, upload, 4, "o"); r.status != http.StatusOK {
+		t.Errorf("a part once the Cahut is resumed = %d %s", r.status, r.raw)
+	}
+	if r := finishUpload(t, f, upload); r.status != http.StatusOK {
+		t.Errorf("finish_upload once the Cahut is resumed = %d %s", r.status, r.raw)
 	}
 }
 

@@ -17,9 +17,14 @@ import (
 
 // A content is what a file of the library holds. It has a row, and a file
 // on the disk named by its uid, which no other content ever takes. Its file
-// is there before its row is committed, and leaves after its row is gone:
-// a crash between the two leaves a file without a row, which Forget erases,
-// never a row that promises a file that Cahut deleted.
+// is there before its row is committed, and leaves after its row is gone: if
+// Cahut stops between the two, a file stays without a row, which Forget
+// erases.
+//
+// A power cut may do the reverse. SQLite then keeps a sound database, and
+// may lose the last commits, for it does not sync each of them
+// (synchronous=NORMAL): a row that was deleted comes back, and its file does
+// not. What opens a content says then that it is not there.
 
 // What lies next to the file of a content, under its uid and one of these.
 const (

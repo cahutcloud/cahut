@@ -26,10 +26,15 @@ import (
 // then finish_upload puts the file in the library.
 //
 // What the Cahut received is the size of the file on the disk: a part
-// writes nothing in the database and holds no connection to it, and what
-// was sent before a cut, or before the server stopped, is still there. An
-// upload under way is a row that has a content. Once it ended, it keeps the
-// file that it became, until Forget, so that its end may be asked again.
+// writes nothing in the database, holds no connection to it while its bytes
+// arrive, and what was sent before a cut, or before the server stopped, is
+// still there. A part is synced to the disk before the Cahut answers it, so
+// a power cut does not take back what its sender was told. In the middle of
+// a part, a power cut may leave a file system with the size of the file
+// ahead of its data, which nothing here notices.
+//
+// An upload under way is a row that has a content. Once it ended, it keeps
+// the file that it became, until Forget, so that its end may be asked again.
 
 // maxThumbnail is the size of the first image that comes with a video.
 const maxThumbnail = 512 << 10
@@ -251,6 +256,43 @@ func identify(ctx context.Context, c *operation.Call, q account.RowQuerier, secr
 	return u, nil
 }
 
+// check refuses an upload whose person may not fill the library of its Room
+// any more: who was disabled, or left the Room, adds nothing to it, neither
+// a file nor one more byte.
+func (u upload) check(ctx context.Context, tx *sql.Tx) error {
+	if _, err := account.Check(ctx, tx, u.user); err != nil {
+		return err
+	}
+	var member bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ?)", u.room, u.user).Scan(&member)
+	if err == nil && !member {
+		err = operation.Forbiddenf("you are not in the Room %s any more: its owners can add you", u.roomName)
+	}
+	return err
+}
+
+// underWay returns the upload whose secret is secret, for a part of it: it
+// must not have ended, its person must pass check, and the Cahut must not be
+// suspended. It gives its connection to the database back when it returns.
+func underWay(ctx context.Context, db *store.DB, secret string) (upload, error) {
+	tx, err := db.Read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return upload{}, err
+	}
+	defer tx.Rollback() //nolint:errcheck // it only read
+	if err := settings.CheckActive(ctx, tx); err != nil {
+		return upload{}, err
+	}
+	u, err := find(ctx, tx, secret)
+	if err != nil {
+		return upload{}, err
+	}
+	if u.ended() {
+		return upload{}, errUploadEnded
+	}
+	return u, u.check(ctx, tx)
+}
+
 // open opens what the upload under way u sent, and returns its size.
 func (s *Service) open(u upload) (*os.File, int64, error) {
 	if u.ended() {
@@ -258,7 +300,8 @@ func (s *Service) open(u upload) (*os.File, int64, error) {
 	}
 	f, err := os.OpenFile(s.path(u.uid), os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, 0, errUploadEnded // canceled or forgotten a moment ago
+		// Canceled or forgotten a moment ago, or lost in a power cut.
+		return nil, 0, errUploadEnded
 	}
 	if err != nil {
 		return nil, 0, err
@@ -274,7 +317,7 @@ func (s *Service) open(u upload) (*os.File, int64, error) {
 // Received returns how many bytes of the upload the Cahut holds: where its
 // next part starts.
 func (s *Service) Received(ctx context.Context, db *store.DB, upload string) (int64, error) {
-	u, err := find(ctx, db.Read, upload)
+	u, err := underWay(ctx, db, upload)
 	if err != nil {
 		return 0, err
 	}
@@ -288,7 +331,8 @@ func (s *Service) Received(ctx context.Context, db *store.DB, upload string) (in
 // Receive adds the bytes of body to the upload, which must hold offset
 // bytes, and returns how many it holds then, whatever stops the part: what
 // arrived before a cut stays. It returns ErrOffset when the upload stands
-// elsewhere, and ErrBusy during another part.
+// elsewhere, and ErrBusy during another part. A part whose upload ends, or
+// whose person leaves, stops before PartSize bytes more.
 func (s *Service) Receive(ctx context.Context, db *store.DB, upload string, offset int64, body io.Reader) (received int64, err error) {
 	received, whole, err := s.receive(ctx, db, upload, offset, body)
 	if err != nil || !whole {
@@ -299,9 +343,15 @@ func (s *Service) Receive(ctx context.Context, db *store.DB, upload string, offs
 	// hangs.
 	more, err := goesOn(body)
 	if more {
-		err = operation.Invalidf("the file is larger than the %d bytes announced: cancel this upload, then start again with its size", received)
+		err = larger(received)
 	}
 	return received, err
+}
+
+// larger refuses a file that holds more than the size bytes that its upload
+// announced.
+func larger(size int64) error {
+	return operation.Invalidf("the file is larger than the %d bytes announced: cancel this upload, then start again with its size", size)
 }
 
 // receive writes a part for Receive, as the one writer of the upload, and
@@ -315,7 +365,7 @@ func (s *Service) receive(ctx context.Context, db *store.DB, upload string, offs
 		return received, false, err
 	}
 	defer release()
-	u, err := find(ctx, db.Read, upload)
+	u, err := underWay(ctx, db, upload)
 	if err != nil {
 		return 0, false, err
 	}
@@ -327,8 +377,26 @@ func (s *Service) receive(ctx context.Context, db *store.DB, upload string, offs
 	if offset != received {
 		return received, false, ErrOffset
 	}
-	received, err = s.fill(f, received, u.size, body)
+	if received > u.size {
+		return received, false, larger(u.size)
+	}
+	received, err = s.fill(f, received, u.size, body, stillUnderWay(ctx, db, upload))
+	if received > offset {
+		// A disk that fails matters more than what stopped the part, and is
+		// not told to the sender along with it.
+		if failed := f.Sync(); failed != nil {
+			err = failed
+		}
+	}
 	return received, received == u.size, err
+}
+
+// stillUnderWay returns what fill asks as the bytes of a part arrive.
+func stillUnderWay(ctx context.Context, db *store.DB, upload string) func() error {
+	return func() error {
+		_, err := underWay(ctx, db, upload)
+		return err
+	}
 }
 
 // ReceiveThumbnail takes the first image of a video, which its browser
@@ -340,13 +408,15 @@ func (s *Service) ReceiveThumbnail(ctx context.Context, db *store.DB, upload str
 		return ErrBusy
 	}
 	defer release()
-	u, err := find(ctx, db.Read, upload)
+	u, err := underWay(ctx, db, upload)
 	if err != nil {
 		return err
 	}
-	if u.ended() {
-		return errUploadEnded
+	video, _, err := s.open(u)
+	if err != nil {
+		return err
 	}
+	defer video.Close()
 	// A crash may leave half of it: the end of the upload keeps only what
 	// it can read.
 	name := s.path(u.uid) + firstSuffix
@@ -354,7 +424,7 @@ func (s *Service) ReceiveThumbnail(ctx context.Context, db *store.DB, upload str
 	if err != nil {
 		return err
 	}
-	_, err = s.fill(f, 0, maxThumbnail, body)
+	_, err = s.fill(f, 0, maxThumbnail, body, stillUnderWay(ctx, db, upload))
 	if err == nil {
 		var more bool
 		if more, err = goesOn(body); more {
@@ -368,13 +438,21 @@ func (s *Service) ReceiveThumbnail(ctx context.Context, db *store.DB, upload str
 }
 
 // fill writes body in f from the offset at until it holds size bytes, or
-// until body ends, and returns how many bytes f holds then. It keeps no
-// more than its buffer in memory.
-func (s *Service) fill(f *os.File, at, size int64, body io.Reader) (int64, error) {
+// until body ends, and returns how many bytes f holds then. It asks still
+// whether to go on, every PartSize bytes at most, and at the end whether
+// what it wrote still serves. It keeps no more than its buffer in memory.
+func (s *Service) fill(f *os.File, at, size int64, body io.Reader, still func() error) (int64, error) {
 	buf := make([]byte, 64<<10)
+	asked := at
 	for at < size {
 		n, err := body.Read(buf[:min(int64(len(buf)), size-at)])
 		if n > 0 {
+			if at+int64(n) > asked+PartSize {
+				if err := still(); err != nil {
+					return at, err
+				}
+				asked = at
+			}
 			if err := spend(s.dir, int64(n)); err != nil {
 				return at, err
 			}
@@ -387,13 +465,13 @@ func (s *Service) fill(f *os.File, at, size int64, body io.Reader) (int64, error
 			}
 		}
 		if errors.Is(err, io.EOF) {
-			return at, nil
+			break
 		}
 		if err != nil {
 			return at, err
 		}
 	}
-	return at, nil
+	return at, still()
 }
 
 // goesOn reports whether body holds one more byte.
@@ -429,10 +507,13 @@ func spend(dir string, n int64) error {
 	return nil
 }
 
-// prepareFinish checks that the bytes of the upload are all there, and
-// makes sure that a power cut does not lose them once its person was told
-// that the file is in the library. It does so before the transaction, which
-// holds the one write connection of the Cahut.
+// prepareFinish checks that the bytes of the upload are all there, and syncs
+// them to the disk, with the name of their file: a part that a crash cut may
+// not have been synced. A power cut may still take back the commit that puts
+// the file in the library, as any of the last ones: the upload is then under
+// way again, whole, until its sender ends it or Forget erases it. All this
+// comes before the transaction, which holds the one write connection of the
+// Cahut.
 //
 // It gives the upload back before the transaction: a registry that cannot
 // open one calls nothing more. Nothing changes in between, for an upload
@@ -443,7 +524,14 @@ func (s *Service) prepareFinish(ctx context.Context, c *operation.Call, in Finis
 		return err
 	}
 	defer release()
-	u, err := s.prepare(ctx, c, in.Upload)
+	var u upload
+	err = c.Read(ctx, func(tx *sql.Tx) error {
+		var err error
+		if u, err = prepare(ctx, c, tx, in.Upload); err != nil {
+			return err
+		}
+		return u.check(ctx, tx)
+	})
 	if err != nil || u.ended() {
 		return err // finish gives again the file of an upload that ended
 	}
@@ -452,7 +540,10 @@ func (s *Service) prepareFinish(ctx context.Context, c *operation.Call, in Finis
 		return err
 	}
 	defer f.Close()
-	if received < u.size {
+	switch {
+	case received > u.size:
+		return larger(u.size)
+	case received < u.size:
 		return operation.Invalidf("%d of %d bytes received: send the rest, then finish again", received, u.size)
 	}
 	return errors.Join(f.Sync(), syncDir(s.dir))
@@ -460,14 +551,15 @@ func (s *Service) prepareFinish(ctx context.Context, c *operation.Call, in Finis
 
 // prepare identifies the upload whose secret the call gives, before its
 // transaction: a secret that someone made up never holds the write
-// connection of the Cahut.
-func (s *Service) prepare(ctx context.Context, c *operation.Call, secret string) (upload, error) {
-	var u upload
-	err := c.Read(ctx, func(tx *sql.Tx) error {
-		var err error
-		u, err = identify(ctx, c, tx, secret)
-		return err
-	})
+// connection of the Cahut. It refuses the calls of a suspended Cahut, as the
+// registry does in the transaction, before anything else is said of the
+// upload.
+func prepare(ctx context.Context, c *operation.Call, tx *sql.Tx, secret string) (upload, error) {
+	suspended := settings.CheckActive(ctx, tx)
+	u, err := identify(ctx, c, tx, secret) // for the Logbook, in any case
+	if suspended != nil {
+		return upload{}, suspended
+	}
 	return u, err
 }
 
@@ -487,10 +579,7 @@ func (s *Service) finish(ctx context.Context, c *operation.Call, in FinishInput)
 	if err != nil {
 		return Added{}, err
 	}
-	if c.Admin, err = account.Check(ctx, c.Tx, u.user); err != nil {
-		return Added{}, err
-	}
-	if _, err := room.Require(ctx, c, u.roomName, room.Member); err != nil {
+	if err := u.check(ctx, c.Tx); err != nil {
 		return Added{}, err
 	}
 	if u.ended() {
@@ -541,8 +630,10 @@ func within(v, most float64) int64 {
 }
 
 func (s *Service) prepareCancel(ctx context.Context, c *operation.Call, in CancelInput) error {
-	_, err := s.prepare(ctx, c, in.Upload)
-	return err
+	return c.Read(ctx, func(tx *sql.Tx) error {
+		_, err := prepare(ctx, c, tx, in.Upload)
+		return err
+	})
 }
 
 func (s *Service) cancel(ctx context.Context, c *operation.Call, in CancelInput) (Canceled, error) {
@@ -553,8 +644,8 @@ func (s *Service) cancel(ctx context.Context, c *operation.Call, in CancelInput)
 	if u.ended() {
 		return Canceled{}, errUploadEnded
 	}
-	// A part that is arriving writes on in a file that has no name any
-	// more, whose room the disk gets back when the part ends.
+	// A part that is arriving writes on for a while in a file that has no
+	// name any more, until it asks whether to go on.
 	if _, err := c.Tx.ExecContext(ctx, "DELETE FROM library_uploads WHERE hash = ?", u.hash); err != nil {
 		return Canceled{}, err
 	}

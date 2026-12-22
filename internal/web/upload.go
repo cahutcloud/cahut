@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 
 	"cahut.cloud/internal/library"
@@ -74,6 +75,7 @@ func (s *Server) receivePart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, body := siteOf(r).cahut, s.patientBody(w, r)
+	defer body.close()
 	received, err := c.Library.Receive(r.Context(), c.DB, r.PathValue("upload"), offset, body)
 	s.answerUpload(w, r, received, body.explain(err))
 }
@@ -85,6 +87,7 @@ func (s *Server) receiveThumbnail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, body := siteOf(r).cahut, s.patientBody(w, r)
+	defer body.close()
 	err := body.explain(c.Library.ReceiveThumbnail(r.Context(), c.DB, r.PathValue("upload"), body))
 	received, gone := c.Library.Received(r.Context(), c.DB, r.PathValue("upload"))
 	if err == nil {
@@ -116,6 +119,8 @@ func (s *Server) answerUpload(w http.ResponseWriter, r *http.Request, received i
 		state.Error, status = err.Error(), http.StatusConflict
 	case errors.Is(err, errBodyCut):
 		state.Error, status = err.Error(), http.StatusBadRequest
+	case errors.Is(err, errStopping):
+		state.Error, status = err.Error(), http.StatusServiceUnavailable
 	case operation.Public(err):
 		state.Error, status = err.Error(), apiStatus(err)
 		if errors.As(err, &refusal) {
@@ -131,30 +136,63 @@ func (s *Server) answerUpload(w http.ResponseWriter, r *http.Request, received i
 	_ = json.NewEncoder(w).Encode(state)
 }
 
-// errBodyCut answers a sender whose connection broke, or fell silent, and
-// that may still hear it.
-var errBodyCut = errors.New("the part stopped before its end: go on from received")
+// What cuts a part: its sender, whose connection broke or fell silent and
+// who may still hear it, or the server.
+var (
+	errBodyCut  = errors.New("the part stopped before its end: go on from received")
+	errStopping = errors.New("the server is stopping: go on from received in a moment")
+)
 
 // patientBody is the body of a part. The server gives each request a time
 // to arrive whole; a part has as long as it takes, provided that its bytes
-// keep coming.
+// keep coming, and that the server does not stop: a slow part would hold it
+// back.
 type patientBody struct {
 	body     io.Reader
 	conn     *http.ResponseController
 	patience time.Duration
-	err      error // what cut the body before its end
+	err      error       // what cut the body before its end
+	forget   func() bool // stops waiting for the end of the server
+
+	mu       sync.Mutex
+	stopping bool // the server cut the body
+	closed   bool // the request is over, and its connection may serve another
 }
 
 func (s *Server) patientBody(w http.ResponseWriter, r *http.Request) *patientBody {
 	b := &patientBody{body: r.Body, conn: http.NewResponseController(w), patience: s.patience}
 	b.wait()
+	b.forget = context.AfterFunc(s.streams, b.stop)
 	return b
 }
 
 // wait gives the next bytes their time to come. A connection that takes no
 // deadline, as in some tests, keeps that of the server.
 func (b *patientBody) wait() {
-	_ = b.conn.SetReadDeadline(time.Now().Add(b.patience))
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.stopping {
+		_ = b.conn.SetReadDeadline(time.Now().Add(b.patience))
+	}
+}
+
+// stop cuts the body, even while it is read, for the server stops.
+func (b *patientBody) stop() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if !b.closed {
+		b.stopping = true
+		_ = b.conn.SetReadDeadline(time.Now().Add(-time.Second))
+	}
+}
+
+// close is called before the handler of the request returns: its connection
+// may not be touched after that.
+func (b *patientBody) close() {
+	b.forget()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
 }
 
 func (b *patientBody) Read(p []byte) (int, error) {
@@ -168,11 +206,16 @@ func (b *patientBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// explain returns err, the error of what read the body, or errBodyCut when
-// the body is what failed: nothing is wrong with the server then.
+// explain returns err, the error of what read the body, or what cut the
+// body when that is what failed: nothing is wrong with the library then.
 func (b *patientBody) explain(err error) error {
-	if err != nil && b.err != nil && errors.Is(err, b.err) {
-		return errBodyCut
+	if err == nil || b.err == nil || !errors.Is(err, b.err) {
+		return err
 	}
-	return err
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopping {
+		return errStopping
+	}
+	return errBodyCut
 }

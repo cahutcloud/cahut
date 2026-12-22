@@ -22,6 +22,7 @@ const password = "correct horse battery staple"
 // apiResponse is what call returns of a response of the API.
 type apiResponse struct {
 	status int
+	proto  string // of slowPart only
 	header http.Header
 	body   map[string]any
 	raw    string

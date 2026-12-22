@@ -20,6 +20,7 @@ import (
 	"cahut.cloud/internal/disk"
 	"cahut.cloud/internal/logbook"
 	"cahut.cloud/internal/operation"
+	"cahut.cloud/internal/settings"
 	"cahut.cloud/internal/store"
 )
 
@@ -349,33 +350,130 @@ func TestFinishTwice(t *testing.T) {
 	}
 }
 
+// leaving is what ends the uploads of camille to the Room marketing, by the
+// refusal that their parts then get.
+var leaving = map[string]struct {
+	leave string // in SQL, with the id of camille
+	is    func(error) bool
+}{
+	"out of the Room": {"DELETE FROM room_members WHERE user_id = ? AND room_id = (SELECT id FROM rooms WHERE name = 'marketing')",
+		func(err error) bool { return errors.Is(err, operation.ErrForbidden) }},
+	"disabled": {"UPDATE users SET disabled_at = '2026-12-22T00:00:00.000Z' WHERE id = ?",
+		func(err error) bool { return errors.Is(err, operation.ErrForbidden) }},
+	"suspended": {"UPDATE settings SET suspended_at = '2026-12-22T00:00:00.000Z', suspension_reason = 'Unpaid' WHERE ? > 0",
+		func(err error) bool { return errors.Is(err, settings.ErrSuspended) }},
+	"canceled": {"DELETE FROM library_uploads WHERE user_id = ?",
+		func(err error) bool { return errors.Is(err, errUploadEnded) }},
+}
+
+// inMarketing starts an upload of camille to the Room marketing, which
+// olivier owns.
+func (f *fixture) inMarketing(t *testing.T, size int64) string {
+	t.Helper()
+	for _, call := range [][2]string{{"create_room", `{"title": "Marketing"}`}, {"add_room_member", `{"room": "marketing", "user": "camille"}`}} {
+		if _, err := f.r.Invoke(context.Background(), call[0], f.olivier, []byte(call[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return f.start(t, f.camille, "marketing", "photo.jpg", size)
+}
+
 // TestUploadEndsWithItsPerson checks that whoever left the Room, or was
-// disabled, during an upload adds nothing to it.
+// disabled, during an upload adds nothing to it: neither the file, nor one
+// more byte.
 func TestUploadEndsWithItsPerson(t *testing.T) {
-	for name, leave := range map[string]string{
-		"out of the Room": "DELETE FROM room_members WHERE user_id = ? AND room_id = (SELECT id FROM rooms WHERE name = 'marketing')",
-		"disabled":        "UPDATE users SET disabled_at = '2026-12-22T00:00:00.000Z' WHERE id = ?",
-	} {
+	for name, tt := range leaving {
 		t.Run(name, func(t *testing.T) {
 			f := setup(t)
-			for op, args := range map[string]string{"create_room": `{"title": "Marketing"}`} {
-				if _, err := f.r.Invoke(context.Background(), op, f.olivier, []byte(args)); err != nil {
-					t.Fatal(err)
-				}
+			upload := f.inMarketing(t, 5)
+			f.send(t, upload, 0, []byte("phot"))
+			f.exec(t, tt.leave, f.camille.UserID)
+			// Why it is refused comes before what is missing.
+			if _, err := f.finish(FinishInput{Upload: upload}); !tt.is(err) {
+				t.Errorf("finish_upload of a part of it = %v", err)
 			}
-			if _, err := f.r.Invoke(context.Background(), "add_room_member", f.olivier, []byte(`{"room": "marketing", "user": "camille"}`)); err != nil {
-				t.Fatal(err)
+			if _, err := f.s.Receive(context.Background(), f.db, upload, 4, strings.NewReader("o")); !tt.is(err) {
+				t.Errorf("a part = %v", err)
 			}
-			upload := f.start(t, f.camille, "marketing", "photo.jpg", 5)
-			f.send(t, upload, 0, []byte("photo"))
-			f.exec(t, leave, f.camille.UserID)
-			if _, err := f.finish(FinishInput{Upload: upload}); !errors.Is(err, operation.ErrForbidden) && !errors.Is(err, operation.ErrNotFound) {
-				t.Errorf("finish_upload = %v, want it refused", err)
+			if _, err := f.s.Received(context.Background(), f.db, upload); !tt.is(err) {
+				t.Errorf("what was received = %v", err)
+			}
+			if err := f.s.ReceiveThumbnail(context.Background(), f.db, upload, strings.NewReader("jpeg")); !tt.is(err) {
+				t.Errorf("a thumbnail = %v", err)
 			}
 			if n := f.count(t, "SELECT count(*) FROM library_files"); n != 0 {
 				t.Error("the file entered the library")
 			}
 		})
+	}
+}
+
+// TestFinishChecksItsPersonAtTheEnd has the person leave once every byte is
+// there.
+func TestFinishChecksItsPersonAtTheEnd(t *testing.T) {
+	for name, tt := range leaving {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			upload := f.inMarketing(t, 5)
+			f.send(t, upload, 0, []byte("photo"))
+			f.exec(t, tt.leave, f.camille.UserID)
+			if _, err := f.finish(FinishInput{Upload: upload}); !tt.is(err) || f.count(t, "SELECT count(*) FROM library_files") != 0 {
+				t.Errorf("finish_upload = %v", err)
+			}
+		})
+	}
+}
+
+// TestPartStopsWithItsUpload ends an upload while a part arrives: the part
+// stops before PartSize bytes more, and is not said to have arrived.
+func TestPartStopsWithItsUpload(t *testing.T) {
+	for name, tt := range leaving {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			for _, more := range []int{1, 2 * PartSize} {
+				f.exec(t, "DELETE FROM library_uploads")
+				f.exec(t, "DELETE FROM rooms WHERE name = 'marketing'")
+				upload := f.inMarketing(t, MaxFile)
+				body, phone := io.Pipe()
+				type answer struct {
+					received int64
+					err      error
+				}
+				part := make(chan answer, 1)
+				go func() {
+					received, err := f.s.Receive(context.Background(), f.db, upload, 0, body)
+					body.Close()
+					part <- answer{received, err}
+				}()
+				if _, err := phone.Write(make([]byte, 64<<10)); err != nil {
+					t.Fatal(err)
+				}
+				f.exec(t, tt.leave, f.camille.UserID)
+				_, _ = phone.Write(make([]byte, more)) // which the part may refuse to read
+				phone.Close()
+				if got := <-part; !tt.is(got.err) || got.received > PartSize {
+					t.Errorf("a part that went on for %d bytes = %d, %v", more, got.received, got.err)
+				}
+				f.exec(t, "UPDATE users SET disabled_at = NULL")
+				f.exec(t, "UPDATE settings SET suspended_at = NULL, suspension_reason = NULL")
+			}
+		})
+	}
+}
+
+// TestFinishRefusesALargerFile checks a file that holds more than its upload
+// announced, which no part writes.
+func TestFinishRefusesALargerFile(t *testing.T) {
+	f := setup(t)
+	upload := f.start(t, f.olivier, "", "photo.jpg", 5)
+	if err := os.WriteFile(f.where(t, upload), []byte("photos"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.finish(FinishInput{Upload: upload}); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "larger than the 5 bytes announced") {
+		t.Errorf("finish_upload = %v", err)
+	}
+	if got, err := f.s.Receive(context.Background(), f.db, upload, 6, strings.NewReader("")); got != 6 || !errors.Is(err, operation.ErrInvalid) {
+		t.Errorf("a part = %d, %v", got, err)
 	}
 }
 
@@ -416,10 +514,14 @@ func TestPartOfALostFile(t *testing.T) {
 	refused(t, err, "upload_ended")
 	_, err = f.s.Received(context.Background(), f.db, upload)
 	refused(t, err, "upload_ended")
+	refused(t, f.s.ReceiveThumbnail(context.Background(), f.db, upload, strings.NewReader("jpeg")), "upload_ended")
 	_, err = f.finish(FinishInput{Upload: upload})
 	refused(t, err, "upload_ended")
 	if left := f.onDisk(t); len(left) != 0 {
 		t.Errorf("on the disk: %q", left)
+	}
+	if err := f.cancel(upload); err != nil {
+		t.Errorf("cancel_upload: %v", err)
 	}
 }
 

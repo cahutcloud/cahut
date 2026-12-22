@@ -43,6 +43,8 @@ CREATE TABLE library_uploads (
   created_at    TEXT NOT NULL
 ) STRICT;
 CREATE INDEX library_uploads_content ON library_uploads (content_id);
+CREATE INDEX library_uploads_file ON library_uploads (file_id);
+CREATE INDEX library_uploads_replaces ON library_uploads (replaces);
 
 -- The files of the library that a version of a Window shows.
 CREATE TABLE window_files (

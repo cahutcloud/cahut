@@ -23,21 +23,37 @@ const (
 	noName = "file"
 )
 
+// The characters that join the letters around them, or keep them apart, in
+// emoji and in scripts such as Persian and Hindi.
+const (
+	joiner    = '\u200D'
+	nonJoiner = '\u200C'
+)
+
 // cleanName returns name as the library keeps it: composed, without what
-// the path of a file in a Window refuses. It never refuses: a file is never
-// lost for its name.
+// the path of a file in a Window refuses, nor what nobody sees. It never
+// refuses: a file is never lost for its name.
 func cleanName(name string) string {
 	name = strings.Map(func(r rune) rune {
 		switch {
 		case r == '/' || r == '\\':
 			return '-'
-		case unicode.IsControl(r):
+		case r == joiner || r == nonJoiner:
+			return r
+		case unicode.In(r, unicode.Zl, unicode.Zp):
+			return ' ' // the ends of lines and paragraphs
+		case unicode.Is(unicode.Prepended_Concatenation_Mark, r):
+			return r // the marks that enclose Arabic numbers, which show
+		case unicode.In(r, unicode.Cc, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point):
+			// The marks of direction show a name in another order, such as
+			// an .exe as a .jpg, and the tags hide a text that an AI reads.
 			return -1
 		}
 		return r
 	}, strings.ToValidUTF8(name, "\uFFFD"))
-	name = strings.TrimLeftFunc(norm.NFC.String(name), func(r rune) bool { return r == '.' || unicode.IsSpace(r) })
-	name = strings.TrimRightFunc(name, unicode.IsSpace)
+	blank := func(r rune) bool { return unicode.IsSpace(r) || r == joiner || r == nonJoiner }
+	name = strings.TrimLeftFunc(norm.NFC.String(name), func(r rune) bool { return r == '.' || blank(r) })
+	name = strings.TrimRightFunc(name, blank)
 	if name == "" {
 		return noName
 	}
