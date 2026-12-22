@@ -266,7 +266,7 @@ func readPages(dir string) ([]decoded, error) {
 		if err != nil {
 			return err
 		}
-		pages = append(pages, decoded{p, data})
+		pages = append(pages, decoded{path: p, size: int64(len(data)), data: data})
 		return nil
 	})
 	return pages, err

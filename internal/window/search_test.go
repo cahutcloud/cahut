@@ -14,10 +14,10 @@ import (
 
 func TestTextOf(t *testing.T) {
 	got := textOf(pagesOf([]decoded{
-		{"b.html", []byte("<p>Second page</p>")},
-		{"css/deck.css", []byte("ignored")},
-		{"a.HTM", []byte("<p>First   page</p>")},
-		{"index.html", []byte(`<!doctype html><html><head><title>Q3 review</title><style>h1 { color: red }</style>
+		{path: "b.html", data: []byte("<p>Second page</p>")},
+		{path: "css/deck.css", data: []byte("ignored")},
+		{path: "a.HTM", data: []byte("<p>First   page</p>")},
+		{path: "index.html", data: []byte(`<!doctype html><html><head><title>Q3 review</title><style>h1 { color: red }</style>
 			<script>const secret = "nothing";</script></head><body><h1>Été&nbsp;en <b>Bretagne</b></h1>
 			<img src="a.png" alt="A map of sales"><template><p>Not shown</p></template><template/><noscript>Turn on scripts</noscript>
 			<svg><text>Drawn</text></svg><p>The end &amp; more</p></body></html>`)},
@@ -29,11 +29,11 @@ func TestTextOf(t *testing.T) {
 
 	// The text stops at MaxText, between two words.
 	long := strings.Repeat("word ", MaxText/4)
-	if got := textOf([]decoded{{"index.html", []byte(long)}, {"more.html", []byte("after")}}); len(got) > MaxText || strings.Contains(got, "after") ||
+	if got := textOf([]decoded{{path: "index.html", data: []byte(long)}, {path: "more.html", data: []byte("after")}}); len(got) > MaxText || strings.Contains(got, "after") ||
 		!strings.HasSuffix(got, "word") {
 		t.Errorf("textOf of a long page: %d bytes, ends with %q", len(got), got[max(len(got)-10, 0):])
 	}
-	if got := textOf([]decoded{{"index.html", []byte("caf\xe9 au lait")}}); got != "caf� au lait" {
+	if got := textOf([]decoded{{path: "index.html", data: []byte("caf\xe9 au lait")}}); got != "caf� au lait" {
 		t.Errorf("textOf of a page that is not UTF-8 = %q", got)
 	}
 	if got := textOf(nil); got != "" {

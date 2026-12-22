@@ -465,7 +465,7 @@ func (s *Service) publish(ctx context.Context, c *operation.Call, in PublishInpu
 	}
 	c.Log(w.Room+"/"+w.Name, detail)
 
-	if err := writeFiles(s.Dir(id, w.Version), files); err != nil {
+	if err := s.writeVersion(id, w.Version, 0, files); err != nil {
 		return Window{}, err
 	}
 	return w, nil
@@ -580,7 +580,7 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 		return Window{}, err
 	}
 	c.OnFailure(func() { os.RemoveAll(dir) })
-	if err := writeFiles(dir, files); err != nil {
+	if err := s.writeVersion(w.id, w.Version, 0, files); err != nil {
 		return Window{}, err
 	}
 	if dropped != 0 {

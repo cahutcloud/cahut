@@ -1,10 +1,12 @@
 package window
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"mime"
 	"os"
@@ -66,9 +68,15 @@ const (
 	MaxSize  = 32 << 20 // bytes, all files decoded
 )
 
+// errTooLarge refuses a version whose files pass MaxSize.
+var errTooLarge = operation.Invalidf("files total more than %d MiB", MaxSize>>20)
+
+// decoded is a file of a version of a Window.
 type decoded struct {
 	path string
-	data []byte
+	size int64
+	data []byte // nil for a file that is kept
+	kept bool   // the file stays as it is in the version before, which writeVersion links to
 }
 
 // copier returns the bytes of the file of a skill that a file of a
@@ -91,22 +99,35 @@ func decode(files []File, from copier) ([]decoded, int64, []string, error) {
 	if len(files) == 0 {
 		return nil, 0, nil, operation.Invalidf("files is empty: publish at least index.html")
 	}
+	out, size, copied, err := decodeFiles(files, from)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	if err := checkWhole(out); err != nil {
+		return nil, 0, nil, err
+	}
+	return out, size, copied, nil
+}
+
+// decodeFiles decodes the files that a call gives, as decode does, whether
+// or not they make a whole version. It stops at the limits of one, before
+// it holds more in memory.
+func decodeFiles(files []File, from copier) ([]decoded, int64, []string, error) {
 	if len(files) > MaxFiles {
-		return nil, 0, nil, operation.Invalidf("%d files, more than the %d allowed", len(files), MaxFiles)
+		return nil, 0, nil, tooManyFiles(len(files))
 	}
 	var copied []string
 	out := make([]decoded, 0, len(files))
-	seen := map[string]bool{} // lowercase paths, so that no two files collide on a case-insensitive disk
+	seen := map[string]bool{}
 	var size int64
 	for _, f := range files {
 		if err := checkPath(f.Path); err != nil {
 			return nil, 0, nil, err
 		}
-		key := strings.ToLower(f.Path)
-		if seen[key] {
+		if seen[f.Path] {
 			return nil, 0, nil, operation.Invalidf("file %q appears twice", f.Path)
 		}
-		seen[key] = true
+		seen[f.Path] = true
 
 		var data []byte
 		switch {
@@ -136,21 +157,47 @@ func decode(files []File, from copier) ([]decoded, int64, []string, error) {
 		}
 		size += int64(len(data))
 		if size > MaxSize {
-			return nil, 0, nil, operation.Invalidf("files total more than %d MiB", MaxSize>>20)
+			return nil, 0, nil, errTooLarge
 		}
-		out = append(out, decoded{path: f.Path, data: data})
+		out = append(out, decoded{path: f.Path, size: int64(len(data)), data: data})
 	}
-	if !seen["index.html"] {
-		return nil, 0, nil, operation.Invalidf("index.html is missing: it is the page that opens")
+	return out, size, copied, nil
+}
+
+// checkWhole checks the files of a whole version, given by the call or kept
+// from the version before.
+func checkWhole(files []decoded) error {
+	if len(files) > MaxFiles {
+		return tooManyFiles(len(files))
 	}
-	for _, f := range out {
+	var size int64
+	paths := map[string]string{} // by lowercase path, so that no two files collide on a case-insensitive disk
+	for _, f := range files {
+		if size += f.size; size > MaxSize {
+			return errTooLarge
+		}
+		key := strings.ToLower(f.path)
+		if other, ok := paths[key]; ok {
+			return operation.Invalidf("%q and %q differ by their case alone", other, f.path)
+		}
+		paths[key] = f.path
+	}
+	if _, ok := paths["index.html"]; !ok {
+		return operation.Invalidf("index.html is missing: it is the page that opens")
+	}
+	for _, f := range files {
 		for dir := path.Dir(f.path); dir != "."; dir = path.Dir(dir) {
-			if seen[strings.ToLower(dir)] {
-				return nil, 0, nil, operation.Invalidf("%q is both a file and the folder of %q", dir, f.path)
+			if _, ok := paths[strings.ToLower(dir)]; ok {
+				return operation.Invalidf("%q is both a file and the folder of %q", dir, f.path)
 			}
 		}
 	}
-	return out, size, copied, nil
+	return nil
+}
+
+// tooManyFiles refuses a version of n files.
+func tooManyFiles(n int) error {
+	return operation.Invalidf("%d files, more than the %d allowed", n, MaxFiles)
 }
 
 // checkPath accepts clean, relative paths with / as separator, and no
@@ -174,31 +221,81 @@ func checkPath(p string) error {
 	return nil
 }
 
-// writeFiles writes files into dir, which must not exist yet. The writes go
-// through an os.Root, so that no path can leave dir.
-func writeFiles(dir string, files []decoded) error {
-	if err := os.MkdirAll(filepath.Dir(dir), 0o750); err != nil {
+// linkFile makes newname a hard link to oldname, both in root. Tests replace
+// it.
+var linkFile = (*os.Root).Link
+
+// writeVersion writes files as the version version of the Window with the
+// given id, whose folder must not exist yet. A file that is kept becomes a
+// link to that of the version from, which costs the disk nothing, or a copy
+// where the file system has no hard links. The writes go through an os.Root,
+// so that no path can leave the folder of the version.
+//
+// Versions share the files that stay: no file changes once it is written.
+func (s *Service) writeVersion(id int64, version, from int, files []decoded) error {
+	window := filepath.Dir(s.Dir(id, version))
+	if err := os.MkdirAll(window, 0o750); err != nil {
 		return err
 	}
-	if err := os.Mkdir(dir, 0o750); err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(dir)
+	root, err := os.OpenRoot(window)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
+	name, before := strconv.Itoa(version), strconv.Itoa(from)
+	if err := root.Mkdir(name, 0o750); err != nil {
+		return err
+	}
+	dir, err := root.OpenRoot(name)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
 	for _, f := range files {
 		if d := path.Dir(f.path); d != "." {
-			if err := root.MkdirAll(d, 0o750); err != nil {
+			if err := dir.MkdirAll(d, 0o750); err != nil {
 				return err
 			}
 		}
-		if err := root.WriteFile(f.path, f.data, 0o640); err != nil {
+		if !f.kept {
+			if err := createFile(dir, f.path, bytes.NewReader(f.data)); err != nil {
+				return err
+			}
+			continue
+		}
+		old := path.Join(before, f.path)
+		if linkFile(root, old, path.Join(name, f.path)) == nil {
+			continue
+		}
+		if err := copyFile(root, old, dir, f.path); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// copyFile copies the file oldname of from to a new file of to.
+func copyFile(from *os.Root, oldname string, to *os.Root, newname string) error {
+	f, err := from.Open(oldname)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return createFile(to, newname, f)
+}
+
+// createFile writes what r holds to a new file of root. It fails when the
+// file exists, rather than write over one that another version shares.
+func createFile(root *os.Root, name string, r io.Reader) error {
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(f, r); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 // listFiles lists the files under dir, with their contents if asked. Text
