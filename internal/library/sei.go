@@ -210,6 +210,9 @@ func (s *samples) erasePictures(src *source, e *eraser) error {
 
 // photos erases what the images of a sample tell, which is a JPEG, or two
 // when its lines come in two halves. Bytes that fill may follow each.
+//
+// Each image may have an EXIF, that a power cut may break: the video is then
+// said to tell the place for good, as erase says.
 func (e *eraser) photos(src *source, at, end int64) error {
 	// Each sample costs a read of the file, however small.
 	if err := src.piece(); err != nil {

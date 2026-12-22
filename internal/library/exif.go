@@ -166,7 +166,13 @@ func (t tiff) links(e []byte) bool {
 // cleanExif returns b with nothing left that may tell a place, and the same
 // length. It reports false when it cannot read it: without its EXIF, a
 // photo taken upright would lie on its side.
-func cleanExif(b []byte) ([]byte, bool) {
+//
+// When first is true, what it keeps stays where it is, with zeros in place
+// of the rest: no reader expects these among the entries of a directory,
+// which have an order. Half of that and half of b still tell apart what
+// Cahut keeps, while an entry that is half moved could take the place for
+// the name of the lens. Nothing is left to tell when the entries move.
+func cleanExif(b []byte, first bool) ([]byte, bool) {
 	out := make([]byte, len(b))
 	block := withoutPrefix(b)
 	if len(block) < 8 || len(bytes.Trim(block, "\x00")) == 0 {
@@ -196,20 +202,26 @@ func cleanExif(b []byte) ([]byte, bool) {
 	if !ok {
 		return nil, false
 	}
-	t.keep(made, photo, photoTags, photo, shot)
+	t.keep(made, first, photo, photoTags, photo, shot)
 	if shot.at > 0 {
-		t.keep(made, shot, shotTags, photo, shot)
+		t.keep(made, first, shot, shotTags, photo, shot)
 	}
 	return out, true
 }
 
 // keep writes in made the entries of d whose tags are in tags, and their
 // values, where they stood. The directories of the block are in taken: a
-// value that lies over one makes no sense.
-func (t tiff) keep(made tiff, d directory, tags []uint16, taken ...directory) {
+// value that lies over one makes no sense. See cleanExif for stay.
+func (t tiff) keep(made tiff, stay bool, d directory, tags []uint16, taken ...directory) {
 	seen := make(map[uint16]bool, len(tags))
-	at := d.at + 2
+	next := d.at + 2
+	each := next // where e is
 	d.each(func(e []byte) bool {
+		at := next
+		if stay {
+			at = each
+		}
+		each += 12
 		tag, typ, count := t.order.Uint16(e), int(t.order.Uint16(e[2:])), int64(t.order.Uint32(e[4:]))
 		if seen[tag] || !slices.Contains(tags, tag) || typ < 1 || typ >= len(typeSizes) || count > maxEntry {
 			return true
@@ -236,8 +248,12 @@ func (t tiff) keep(made tiff, d directory, tags []uint16, taken ...directory) {
 		}
 		seen[tag] = true
 		copy(made.b[at:at+8], e)
-		at += 12
+		next += 12
 		return true
 	})
+	if stay {
+		copy(made.b[d.at:d.at+2], t.b[d.at:])
+		return
+	}
 	made.order.PutUint16(made.b[d.at:], uint16(len(seen))) //nolint:gosec // no more than tags, a few dozen
 }

@@ -251,7 +251,7 @@ func FuzzCleanExif(f *testing.F) {
 	f.Add([]byte(exifPrefix + "\x00" + string(exif(binary.BigEndian, 8))))
 	f.Fuzz(func(t *testing.T, b []byte) {
 		was := slices.Clone(b)
-		once, ok := cleanExif(b)
+		once, ok := cleanExif(b, false)
 		if !bytes.Equal(b, was) {
 			t.Fatal("cleanExif changes what it reads")
 		}
@@ -264,7 +264,11 @@ func FuzzCleanExif(f *testing.F) {
 		if got, want := orientation(once), orientation(b); got != want {
 			t.Errorf("the orientation is %d, want %d", got, want)
 		}
-		twice, ok := cleanExif(once)
+		half, ok := cleanExif(b, true)
+		if whole, ok2 := cleanExif(half, false); !ok || !ok2 || !bytes.Equal(whole, once) {
+			t.Errorf("cleaned in two times, it is %q, want %q", whole, once)
+		}
+		twice, ok := cleanExif(once, false)
 		if !ok || !bytes.Equal(once, twice) {
 			t.Error("cleaning it again changes it")
 		}

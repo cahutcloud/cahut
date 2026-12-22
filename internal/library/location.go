@@ -108,18 +108,53 @@ func look(ctx context.Context, f file, size int64) (trace, int64, error) {
 }
 
 // erase erases what tells the place in a file, or only reads the file when
-// dry is true. It returns how many bytes are left, and what it found.
+// dry is true. It returns how many bytes are left, and what a dry one found.
 //
 // It goes through the file from its start to its end, and reads each piece
 // before it changes it. Whatever stops it, what it did leaves a file that
 // it understands, and finishes the next time.
+//
+// A power cut may keep any part of what was written since the last Sync, and
+// lose the rest. So Cahut goes through the file twice, and waits for the
+// disk in between: the first time, it writes the names of what goes, and
+// erases from each EXIF without moving anything in it. A power cut may still
+// break an EXIF, the second time, but it tells no place by then. It may have
+// lost some of what Cahut keeps. When Cahut cannot read it any more, the
+// file stays half cleaned, and is said to tell the place for good: it errs
+// on the safe side.
 func erase(ctx context.Context, f file, size int64, dry bool) (left int64, found trace, err error) {
-	src := newSource(ctx, f, size, bufferSize)
-	e := &eraser{f: f, src: newSource(ctx, f, size, bufferSize), dry: dry}
-	k, err := kindOf(src)
+	k, err := kindOf(newSource(ctx, f, size, bufferSize))
 	if err != nil {
 		return size, traceUnknown, err
 	}
+	e := &eraser{f: f, src: newSource(ctx, f, size, bufferSize), dry: dry}
+	if !dry {
+		first := &eraser{f: f, src: e.src, first: true}
+		if _, err := first.file(ctx, k, size); err != nil {
+			return size, traceUnknown, err
+		}
+		if first.dirty {
+			if err := f.Sync(); err != nil {
+				return size, traceUnknown, err
+			}
+		}
+	}
+	left, err = e.file(ctx, k, size)
+	switch {
+	case err != nil:
+		return size, traceUnknown, err
+	case e.dirty:
+		return left, traceFound, nil
+	case e.hidden:
+		return left, traceHidden, nil
+	}
+	return left, traceClean, nil
+}
+
+// file goes through a file of the kind k, and returns how many of its bytes
+// are left. It counts the pieces of the file from none.
+func (e *eraser) file(ctx context.Context, k kind, size int64) (left int64, err error) {
+	src := newSource(ctx, e.f, size, bufferSize)
 	switch k {
 	case kindJPEG:
 		left, err = eraseJPEG(src, 0, e)
@@ -137,15 +172,7 @@ func erase(ctx context.Context, f file, size int64, dry bool) (left int64, found
 	if err == nil {
 		err = e.zero(left, size-left)
 	}
-	switch {
-	case err != nil:
-		return size, traceUnknown, err
-	case e.dirty:
-		return left, traceFound, nil
-	case e.hidden:
-		return left, traceHidden, nil
-	}
-	return left, traceClean, nil
+	return left, err
 }
 
 // bufferSize is how much of a file Cahut holds at a time to follow it.
@@ -235,7 +262,7 @@ type eraser struct {
 	f     file
 	src   *source // apart from the one that follows the file, which reads elsewhere
 	dry   bool
-	names bool // it only changes the names of what goes, and sets nothing to zero yet
+	first bool // it only writes what the rest needs, and sets nothing to zero yet: see erase
 	dirty bool
 
 	hidden bool // some pictures are in a format that Cahut does not search
@@ -248,7 +275,7 @@ func (e *eraser) done() bool {
 
 // zero sets n bytes at off to zero.
 func (e *eraser) zero(off, n int64) error {
-	for n > 0 && !e.done() && !e.names {
+	for n > 0 && !e.done() && !e.first {
 		b, err := e.src.some(off, n)
 		if err != nil {
 			return err
@@ -302,7 +329,7 @@ func (e *eraser) exif(src *source, off, n int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, ok := cleanExif(b)
+	b, ok := cleanExif(b, e.first)
 	if !ok {
 		return nil, errForeign
 	}

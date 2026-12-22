@@ -279,41 +279,10 @@ func eraseMovie(src *source, e *eraser) error {
 	if m.fragmented || !m.has("vide") || m.has("") {
 		return errForeign
 	}
-	if !e.dry {
-		if err := m.rename(src, e); err != nil {
-			return err
-		}
-	}
 	if err := m.eraseSamples(src, e); err != nil {
 		return err
 	}
 	return m.eraseBoxes(src, e, m.moov)
-}
-
-// rename gives every box that goes its new name, and waits until the disk
-// holds it. A server that loses its power while the zeros are written then
-// finds a video that it understands: without its name, a track of zeros
-// would be one that it does not.
-//
-// It counts the pieces of the file apart: one that Cahut could read to its
-// end has no more of them now.
-func (m movie) rename(src *source, e *eraser) error {
-	src = newSource(src.ctx, src.r, src.size, bufferSize)
-	names := &eraser{f: e.f, src: e.src, names: true}
-	err := src.boxes(0, src.size, func(b box) error {
-		switch b.name {
-		case "ftyp", "mdat":
-			return nil
-		case "moov":
-			return m.eraseBoxes(src, names, b)
-		}
-		return names.box(b)
-	})
-	if err != nil || !names.dirty {
-		return err
-	}
-	e.dirty = true
-	return e.f.Sync()
 }
 
 // eraseSamples erases what no track that stays names, what the pictures
@@ -377,8 +346,11 @@ func (m movie) eraseSamples(src *source, e *eraser) error {
 			}
 			at = max(at, s.end)
 			if s.units != nil {
-				if err := s.erasePictures(inside, e); err != nil {
-					return err
+				// The first time, nothing depends on the messages.
+				if !e.first || s.units.jpeg {
+					if err := s.erasePictures(inside, e); err != nil {
+						return err
+					}
 				}
 				looked = s.end
 			}
@@ -448,7 +420,10 @@ func (m movie) eraseReferences(src *source, e *eraser, tref box) error {
 	})
 }
 
-// box erases b: it becomes a box that fills, over zeros.
+// box erases b: it becomes a box that fills, over zeros. Its name changes
+// first: a server that loses its power while the zeros are written then
+// finds a video that it understands, where a track of zeros would be one
+// that it does not.
 func (e *eraser) box(b box) error {
 	if b.name != "free" && b.name != "skip" && b.name != "wide" {
 		if err := e.put(b.at+4, []byte("free")); err != nil {

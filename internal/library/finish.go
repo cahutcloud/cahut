@@ -14,7 +14,8 @@ import (
 // the file is cut to its final size only after it. So an end that is
 // refused, or that stops at any point, leaves an upload with every byte that
 // it announced, which may be ended again: a file that is cleaned twice is
-// the same as once.
+// the same as once. Only a power cut may leave another one, which never
+// passes for clean while it tells the place: see erase.
 //
 // A server that stops between the transaction and the cut leaves a file
 // longer than its row says, with nothing but zeros after what the library

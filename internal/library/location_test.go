@@ -583,24 +583,14 @@ func TestStripLocationAfterAPowerCut(t *testing.T) {
 			t.Fatal(err)
 		}
 		cuts, wrong := 0, 0
-		cut := func(safe memory, writes []func(memory)) {
-			luck := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // the same cuts at each run
-			for i := range 200 + 2*len(writes) {
-				m := slices.Clone(safe)
-				for j, write := range writes {
-					switch { // one alone is there, or one alone is missing, or any
-					case i < len(writes) && i != j, i-len(writes) == j, i >= 2*len(writes) && luck.IntN(2) == 0:
-						continue
-					}
-					write(m)
-				}
+		f := &lost{memory: slices.Clone(b), safe: slices.Clone(b), cut: func(safe memory, writes []func(memory)) {
+			powerCuts(safe, writes, 200, func(m memory) {
 				cuts++
 				if again, err := strip(t.Context(), m, int64(len(b))); err != nil || again != left || !bytes.Equal(m, whole) {
 					wrong++
 				}
-			}
-		}
-		f := &lost{memory: slices.Clone(b), safe: slices.Clone(b), cut: cut}
+			})
+		}}
 		if _, err := strip(t.Context(), f, int64(len(b))); err != nil {
 			t.Fatal(err)
 		}
@@ -609,6 +599,110 @@ func TestStripLocationAfterAPowerCut(t *testing.T) {
 		}
 		if wrong > 0 || cuts < 200 {
 			t.Errorf("%s: %d power cuts of %d leave a file that is not cleaned the next time", name, wrong, cuts)
+		}
+	}
+}
+
+// TestExifWithoutHoles checks that the entries of a cleaned EXIF follow each
+// other, in order: a reader may stop at one that says nothing.
+func TestExifWithoutHoles(t *testing.T) {
+	b := stripped(t, photoJPEG(6))
+	at := bytes.Index(b, []byte("Exif\x00\x00")) + 6
+	n := int(binary.BigEndian.Uint16(b[at-8:])) - 8
+	block, ok := openTIFF(b[at : at+n])
+	if !ok {
+		t.Fatal("the photo has no EXIF")
+	}
+	read := func(from uint32) (tags []uint16, shot uint32) {
+		d, ok := block.directory(from)
+		if !ok {
+			t.Fatal("the EXIF has no directory")
+		}
+		d.each(func(e []byte) bool {
+			tags = append(tags, block.order.Uint16(e))
+			if block.links(e) {
+				shot = block.order.Uint32(e[8:])
+			}
+			return true
+		})
+		return tags, shot
+	}
+	photo, shot := read(block.order.Uint32(block.b[4:]))
+	if want := []uint16{0x010f, 0x0110, tagOrientation, 0x011a, 0x0132, 0x8298, tagExif}; !slices.Equal(photo, want) {
+		t.Errorf("the entries are %x, want %x", photo, want)
+	}
+	if got, _ := read(shot); !slices.Equal(got, []uint16{0x829a, 0x8827, 0x9003, 0x9011, 0xa434}) {
+		t.Errorf("the entries of the shot are %x", got)
+	}
+}
+
+// powerCuts calls check with what the disk may hold when the power goes: one
+// write alone, all but one, then any of them, as many times as more says.
+func powerCuts(safe memory, writes []func(memory), more int, check func(m memory)) {
+	luck := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // the same cuts at each run
+	for i := range more + 2*len(writes) {
+		m := slices.Clone(safe)
+		for j, write := range writes {
+			switch {
+			case i < len(writes) && i != j, i-len(writes) == j, i >= 2*len(writes) && luck.IntN(2) == 0:
+				continue
+			}
+			write(m)
+		}
+		check(m)
+	}
+}
+
+// A power cut may leave half of an EXIF, wherever a sector of the disk ends
+// in it: what Cahut says to be clean the next time tells nothing.
+func TestExifAfterAPowerCut(t *testing.T) {
+	block := func(order binary.AppendByteOrder) string { return "Exif\x00\x00" + string(exif(order, 6)) }
+	for name, file := range map[string]func(fill string) []byte{ // fill moves the EXIF along the sectors
+		"JPEG": func(fill string) []byte {
+			return withSegments(jpegOf(sketch(8, 8)), segment(0xe2, "ICC_PROFILE\x00"+fill), segment(0xe1, block(binary.BigEndian)))
+		},
+		"PNG": func(fill string) []byte {
+			return withChunks(pngOf(sketch(8, 8)), chunk("iCCP", fill), chunk("eXIf", block(binary.LittleEndian)))
+		},
+		"WebP": func(fill string) []byte {
+			return riff(part("ICCP", fill), readTestdata(t, "photo.webp")[12:], part("EXIF", block(binary.LittleEndian)))
+		},
+		"MOV in JPEG": func(fill string) []byte {
+			return coded("jpeg", framed(10, segment(0xe2, "ICC_PROFILE\x00"+fill), segment(0xe1, block(binary.LittleEndian)))).bytes()
+		},
+	} {
+		cuts, tell, foreign := 0, 0, 0
+		for n := 0; n < 512; n += 6 {
+			b := file(strings.Repeat("i", n))
+			f := &lost{memory: slices.Clone(b), safe: slices.Clone(b), cut: func(safe memory, writes []func(memory)) {
+				powerCuts(safe, writes, 4, func(m memory) {
+					cuts++
+					left, err := strip(t.Context(), m, int64(len(b)))
+					if err != nil {
+						t.Fatal(err)
+					}
+					switch found, _, err := look(t.Context(), m, left); {
+					case err != nil:
+						t.Fatal(err)
+					case found.located():
+						foreign++
+					case tells(m[:left]):
+						tell++
+					}
+				})
+			}}
+			if _, err := strip(t.Context(), f, int64(len(b))); err != nil || tells(f.memory) {
+				t.Fatalf("%s: the file still tells, or strip gives %v", name, err)
+			}
+			if err := f.Sync(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tell > 0 || cuts < 500 {
+			t.Errorf("%s: %d power cuts of %d leave a file that tells the place, and is said to be clean", name, tell, cuts)
+		}
+		if foreign > cuts/20 {
+			t.Errorf("%s: %d power cuts of %d leave a file that Cahut cannot clean", name, foreign, cuts)
 		}
 	}
 }
@@ -802,14 +896,14 @@ func TestCleanExifOverItself(t *testing.T) {
 		t.Fatal("the third entry is not the model of the camera")
 	}
 	binary.LittleEndian.PutUint32(model[8:], 8+2) // where the make of the camera goes
-	clean, ok := cleanExif(b)
+	clean, ok := cleanExif(b, false)
 	if !ok || orientation(clean) != 6 {
 		t.Fatalf("cleaned: %t, the orientation is %d, want 6", ok, orientation(clean))
 	}
 	if first := binary.LittleEndian.Uint16(clean[8+2:]); first != 0x010f {
 		t.Errorf("the first entry is %#x, want the make of the camera", first)
 	}
-	if again, ok := cleanExif(clean); !ok || !bytes.Equal(again, clean) {
+	if again, ok := cleanExif(clean, false); !ok || !bytes.Equal(again, clean) {
 		t.Error("cleaning it again changes it")
 	}
 }
