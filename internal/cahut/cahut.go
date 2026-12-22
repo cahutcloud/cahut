@@ -116,7 +116,7 @@ func Open(ctx context.Context, cfg Config) (*Cahut, error) {
 		data = windata.NewPool(windata.Options{})
 	}
 	files := library.NewService(filepath.Join(cfg.Dir, "library"), cfg.BaseURL, cfg.ConsoleURL, libraryKey)
-	w := window.NewService(filepath.Join(cfg.Dir, "windows"), cfg.BaseURL, frameKey, data)
+	w := window.NewService(filepath.Join(cfg.Dir, "windows"), cfg.BaseURL, frameKey, data, files)
 	w.ModeratorOpens = func(ctx context.Context, q account.RowQuerier, f window.Frame, now time.Time) (bool, error) {
 		return moderation.FrameOpens(ctx, q, f, now, cfg.AdminSessionLasts)
 	}

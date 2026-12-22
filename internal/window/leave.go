@@ -3,7 +3,6 @@ package window
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"strings"
 
 	"cahut.cloud/internal/account"
@@ -24,6 +23,7 @@ type LeavingRoom struct {
 	Title   string `json:"title"`
 	Kind    string `json:"kind" jsonschema:"personal or team"`
 	Windows int    `json:"windows" jsonschema:"how many Windows the Room holds, those in its trash included; in a Room that stays, not those that others keep for themselves, which you do not see"`
+	Files   int    `json:"files" jsonschema:"how many files the library of the Room holds"`
 	Members int    `json:"members,omitempty" jsonschema:"for a Room that stops the deletion: how many other members it has"`
 }
 
@@ -81,7 +81,8 @@ func (s *Service) leaving(ctx context.Context, tx *sql.Tx, userID int64) (Accoun
 			(SELECT count(*) FROM room_members o WHERE o.room_id = r.id AND o.user_id != m.user_id),
 			(SELECT count(*) FROM room_members o WHERE o.room_id = r.id AND o.role = 'owner' AND o.user_id != m.user_id),
 			(SELECT count(*) FROM windows w WHERE w.room_id = r.id),
-			(SELECT count(*) FROM windows w WHERE w.room_id = r.id AND (w.access != 'author' OR w.created_by = m.user_id))
+			(SELECT count(*) FROM windows w WHERE w.room_id = r.id AND (w.access != 'author' OR w.created_by = m.user_id)),
+			(SELECT count(*) FROM library_files f WHERE f.room_id = r.id)
 		FROM rooms r JOIN room_members m ON m.room_id = r.id AND m.user_id = ?
 		ORDER BY r.kind = 'personal' DESC, r.name`, userID)
 	if err != nil {
@@ -98,7 +99,7 @@ func (s *Service) leaving(ctx context.Context, tx *sql.Tx, userID int64) (Accoun
 			others, otherOwners int
 			every, seen         int
 		)
-		if err := rows.Scan(&id, &l.Room, &l.Title, &l.Kind, &owner, &others, &otherOwners, &every, &seen); err != nil {
+		if err := rows.Scan(&id, &l.Room, &l.Title, &l.Kind, &owner, &others, &otherOwners, &every, &seen, &l.Files); err != nil {
 			return AccountDeletion{}, nil, err
 		}
 		l.Windows = seen
@@ -204,18 +205,18 @@ func (s *Service) deleteAccount(ctx context.Context, c *operation.Call, in accou
 	if err != nil {
 		return DeletedUser{}, err
 	}
-	ids, err := s.erase(ctx, c, u, rooms, true)
+	ids, files, err := s.erase(ctx, c, u, rooms, true)
 	if err != nil {
 		return DeletedUser{}, err
 	}
 	if letter != nil {
 		outbox.Post(c, *letter)
 	}
-	out := DeletedUser{User: u.Handle, Name: u.Name, Rooms: make([]string, len(d.Rooms)), Windows: len(ids)}
+	out := DeletedUser{User: u.Handle, Name: u.Name, Rooms: make([]string, len(d.Rooms)), Windows: len(ids), Files: files}
 	for i, r := range d.Rooms {
 		out.Rooms[i] = r.Room
 	}
-	c.Log(u.Handle, fmt.Sprintf("%q, Rooms %s, %d Windows", u.Name, strings.Join(out.Rooms, " "), len(ids)))
+	c.Log(u.Handle, erased(out))
 	c.AfterCommit(func() {
 		for _, id := range ids {
 			s.remove(id)

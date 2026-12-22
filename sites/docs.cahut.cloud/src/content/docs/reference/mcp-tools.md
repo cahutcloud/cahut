@@ -46,8 +46,8 @@ The Cahut gives these instructions to the AI when it connects:
 | [`create_room`](#create_room) | Create a team Room, at &lt;domain&gt;/&lt;name&gt;/. You become its owner, and can then add members. Windows published in it are for its members. In an individual Cahut, you stay its only member, and its name starts with your handle and a hyphen. |
 | [`create_share_link`](#create_share_link) | Make a share link: whoever holds it opens the Window, without an account or a Key, until it ends, besides its access. It ends in 7 days unless you give an end, 30 days at most, and may open to a number of readers only. It is returned this once: give it to the person. revoke_share_link takes it back. Not for a public Window. |
 | [`create_user`](#create_user) | Create a person, with their personal Room, and the link where they choose their password, which goes to their e-mail address when you give one and the Cahut sends e-mail. Knock first: a person approves the call before it runs. |
-| [`delete_room`](#delete_room) | Delete a team Room for good, with its members and its Windows, those in its trash included, and their files: this cannot be undone. Its address becomes free. Its owners and the administrators of the Cahut delete it; a personal Room is never deleted. Knock first: a person approves the call before it runs. |
-| [`delete_user`](#delete_user) | Delete a person for good: their account, their tokens and the AIs they connected, their personal Room and the team Rooms they are the only owner of, with the Windows of these Rooms and their files. This cannot be undone. The Windows they published in other Rooms stay, without an author. Their handle becomes free. No one deletes themself, nor the last administrator of the Cahut; disable_user stops a person and keeps what is theirs. Knock first: a person approves the call before it runs. |
+| [`delete_room`](#delete_room) | Delete a team Room for good, with its members, its Windows, those in its trash included, and its files: this cannot be undone. Its address becomes free. Its owners and the administrators of the Cahut delete it; a personal Room is never deleted. Knock first: a person approves the call before it runs. |
+| [`delete_user`](#delete_user) | Delete a person for good: their account, their tokens and the AIs they connected, their personal Room and the team Rooms they are the only owner of, with the Windows and the files of these Rooms. This cannot be undone. What they published in other Rooms and the files they sent there stay, without an author. Their handle becomes free. No one deletes themself, nor the last administrator of the Cahut; disable_user stops a person and keeps what is theirs. Knock first: a person approves the call before it runs. |
 | [`disable_user`](#disable_user) | Disable a person: their sessions end, and neither they nor their AIs can act until a person enables them again. Their Rooms and Windows stay. Knock first: a person approves the call before it runs. |
 | [`enable_user`](#enable_user) | Enable a disabled person again: they can sign in, and their AIs can act with their tokens. Knock first: a person approves the call before it runs. |
 | [`find_skills`](#find_skills) | The skills of this Cahut: how the user's team wants some tasks done, whatever the task, such as an e-mail, a report or a deck. Before a task, read with get_skill the skill whose description fits it, and follow it. Without query, list every skill that the user reads, their own included; with query, those whose name, description or text hold some words. |
@@ -769,7 +769,7 @@ Title: Add a person. Annotations: `readOnlyHint: false`, `destructiveHint: true`
 
 ## `delete_room`
 
-Delete a team Room for good, with its members and its Windows, those in its trash included, and their files: this cannot be undone. Its address becomes free. Its owners and the administrators of the Cahut delete it; a personal Room is never deleted. Knock first: a person approves the call before it runs.
+Delete a team Room for good, with its members, its Windows, those in its trash included, and its files: this cannot be undone. Its address becomes free. Its owners and the administrators of the Cahut delete it; a personal Room is never deleted. Knock first: a person approves the call before it runs.
 
 Knock first: the call of an AI makes a Knock, which the person it acts for approves ([Operations](/reference/operations/#knock-first)).
 
@@ -806,6 +806,7 @@ Title: Delete a team Room. Annotations: `readOnlyHint: false`, `destructiveHint:
 
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
+| `files` | integer | yes | how many files its library held, deleted with it |
 | `room` | string | yes | the name of the Room, now free |
 | `title` | string | yes |  |
 | `windows` | integer | yes | how many Windows were deleted with it, those in its trash included |
@@ -817,6 +818,10 @@ Title: Delete a team Room. Annotations: `readOnlyHint: false`, `destructiveHint:
 {
   "additionalProperties": false,
   "properties": {
+    "files": {
+      "description": "how many files its library held, deleted with it",
+      "type": "integer"
+    },
     "room": {
       "description": "the name of the Room, now free",
       "type": "string"
@@ -832,7 +837,8 @@ Title: Delete a team Room. Annotations: `readOnlyHint: false`, `destructiveHint:
   "required": [
     "room",
     "title",
-    "windows"
+    "windows",
+    "files"
   ],
   "type": "object"
 }
@@ -842,7 +848,7 @@ Title: Delete a team Room. Annotations: `readOnlyHint: false`, `destructiveHint:
 
 ## `delete_user`
 
-Delete a person for good: their account, their tokens and the AIs they connected, their personal Room and the team Rooms they are the only owner of, with the Windows of these Rooms and their files. This cannot be undone. The Windows they published in other Rooms stay, without an author. Their handle becomes free. No one deletes themself, nor the last administrator of the Cahut; disable_user stops a person and keeps what is theirs. Knock first: a person approves the call before it runs.
+Delete a person for good: their account, their tokens and the AIs they connected, their personal Room and the team Rooms they are the only owner of, with the Windows and the files of these Rooms. This cannot be undone. What they published in other Rooms and the files they sent there stay, without an author. Their handle becomes free. No one deletes themself, nor the last administrator of the Cahut; disable_user stops a person and keeps what is theirs. Knock first: a person approves the call before it runs.
 
 Offered to the AIs of administrators of the Cahut only.
 
@@ -881,6 +887,7 @@ Title: Delete a person for good. Annotations: `readOnlyHint: false`, `destructiv
 
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
+| `files` | integer | yes | how many files of the libraries of these Rooms were deleted |
 | `name` | string | yes |  |
 | `rooms` | array of strings or null | yes | the Rooms deleted with the person: their personal Room and the team Rooms that were theirs alone |
 | `user` | string | yes | the handle of the person, now free |
@@ -893,6 +900,10 @@ Title: Delete a person for good. Annotations: `readOnlyHint: false`, `destructiv
 {
   "additionalProperties": false,
   "properties": {
+    "files": {
+      "description": "how many files of the libraries of these Rooms were deleted",
+      "type": "integer"
+    },
     "name": {
       "type": "string"
     },
@@ -919,7 +930,8 @@ Title: Delete a person for good. Annotations: `readOnlyHint: false`, `destructiv
     "user",
     "name",
     "rooms",
-    "windows"
+    "windows",
+    "files"
   ],
   "type": "object"
 }
@@ -1415,8 +1427,8 @@ This tool takes no arguments.
 | `limits` | object | yes | the limits that the administrators of the server set; a limit that is absent counts nothing. A member of an individual Cahut gets the limits per person only |
 | `limits.admins` | integer or null | no | how many of them may be administrators of the Cahut |
 | `limits.data_per_window` | integer or null | no | how many bytes the data of each Window may hold, its copies apart, up to 100 MiB |
-| `limits.disk` | integer or null | no | how many bytes the Cahut may keep: every version of every Window, those in the trash included, their data with its copies, and both versions of every skill |
-| `limits.disk_per_person` | integer or null | no | in an individual Cahut, how many bytes the Windows and the skills of each person may keep, every version included |
+| `limits.disk` | integer or null | no | how many bytes the Cahut may keep: every version of every Window, those in the trash included, their data with its copies, both versions of every skill, and the files of the libraries, each once |
+| `limits.disk_per_person` | integer or null | no | in an individual Cahut, how many bytes the Windows, the skills and the files of each person may keep, every version included |
 | `limits.people` | integer or null | no | how many people the Cahut may have, active or waiting for their activation, administrators included; disabled people do not count |
 | `limits.rooms` | integer or null | no | how many team Rooms the Cahut may have, or in an individual Cahut how many Rooms beside the personal ones; personal Rooms come with their person and do not count |
 | `limits.rooms_per_person` | integer or null | no | in an individual Cahut, how many Rooms each person may have beside their personal Room |
@@ -1434,12 +1446,14 @@ This tool takes no arguments.
 | `url` | string | no | the address of the Cahut, under which its Rooms and Windows open |
 | `usage` | object or null | no | what the Cahut holds, as its limits count it; absent for a member of an individual Cahut |
 | `usage.admins` | integer | yes | administrators who are not disabled |
-| `usage.disk` | integer | yes | bytes of every version of every Window, those in the trash included, of their data, and of both versions of every skill |
+| `usage.disk` | integer | yes | bytes of every version of every Window, those in the trash included, of their data, of both versions of every skill, and of the files of the libraries |
+| `usage.files_disk` | integer | yes | the share of disk that the files of the libraries take: each once, for as long as a library, an upload or a version of a Window keeps it |
 | `usage.people` | integer | yes | people who are not disabled, administrators included |
 | `usage.rooms` | integer | yes | team Rooms, or in an individual Cahut the Rooms beside the personal ones |
 | `usage.windows` | integer | yes | Windows out of the trash |
 | `yours` | object or null | no | in an individual Cahut, what the person you act for holds, as the limits per person count it |
-| `yours.disk` | integer | yes | bytes of every version of the Windows of their Rooms, those in the trash included, of their data, and of their skills |
+| `yours.disk` | integer | yes | bytes of every version of the Windows of their Rooms, those in the trash included, of their data, of their skills, and of the files of their libraries |
+| `yours.files_disk` | integer | yes | the share of disk that the files of their libraries take: each once, for as long as a library, an upload or a version of a Window keeps it |
 | `yours.rooms` | integer | yes | Rooms beside the personal one |
 | `yours.windows` | integer | yes | Windows out of the trash, over their Rooms |
 
@@ -1529,14 +1543,14 @@ This tool takes no arguments.
           ]
         },
         "disk": {
-          "description": "how many bytes the Cahut may keep: every version of every Window, those in the trash included, their data with its copies, and both versions of every skill",
+          "description": "how many bytes the Cahut may keep: every version of every Window, those in the trash included, their data with its copies, both versions of every skill, and the files of the libraries, each once",
           "type": [
             "null",
             "integer"
           ]
         },
         "disk_per_person": {
-          "description": "in an individual Cahut, how many bytes the Windows and the skills of each person may keep, every version included",
+          "description": "in an individual Cahut, how many bytes the Windows, the skills and the files of each person may keep, every version included",
           "type": [
             "null",
             "integer"
@@ -1645,7 +1659,11 @@ This tool takes no arguments.
           "type": "integer"
         },
         "disk": {
-          "description": "bytes of every version of every Window, those in the trash included, of their data, and of both versions of every skill",
+          "description": "bytes of every version of every Window, those in the trash included, of their data, of both versions of every skill, and of the files of the libraries",
+          "type": "integer"
+        },
+        "files_disk": {
+          "description": "the share of disk that the files of the libraries take: each once, for as long as a library, an upload or a version of a Window keeps it",
           "type": "integer"
         },
         "people": {
@@ -1666,7 +1684,8 @@ This tool takes no arguments.
         "admins",
         "rooms",
         "windows",
-        "disk"
+        "disk",
+        "files_disk"
       ],
       "type": [
         "null",
@@ -1678,7 +1697,11 @@ This tool takes no arguments.
       "description": "in an individual Cahut, what the person you act for holds, as the limits per person count it",
       "properties": {
         "disk": {
-          "description": "bytes of every version of the Windows of their Rooms, those in the trash included, of their data, and of their skills",
+          "description": "bytes of every version of the Windows of their Rooms, those in the trash included, of their data, of their skills, and of the files of their libraries",
+          "type": "integer"
+        },
+        "files_disk": {
+          "description": "the share of disk that the files of their libraries take: each once, for as long as a library, an upload or a version of a Window keeps it",
           "type": "integer"
         },
         "rooms": {
@@ -1693,7 +1716,8 @@ This tool takes no arguments.
       "required": [
         "rooms",
         "windows",
-        "disk"
+        "disk",
+        "files_disk"
       ],
       "type": [
         "null",

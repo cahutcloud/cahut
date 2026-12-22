@@ -509,6 +509,8 @@ export interface DeletedRoom {
   title: string;
   /** how many Windows were deleted with it, those in its trash included */
   windows: number;
+  /** how many files its library held, deleted with it */
+  files: number;
 }
 
 export interface DeletedUser {
@@ -519,6 +521,8 @@ export interface DeletedUser {
   rooms: string[];
   /** how many Windows were deleted, those in a trash included */
   windows: number;
+  /** how many files of the libraries of these Rooms were deleted */
+  files: number;
 }
 
 export interface Delivery {
@@ -859,6 +863,8 @@ export interface LeavingRoom {
   kind: string;
   /** how many Windows the Room holds, those in its trash included; in a Room that stays, not those that others keep for themselves, which you do not see */
   windows: number;
+  /** how many files the library of the Room holds */
+  files: number;
   /** for a Room that stops the deletion: how many other members it has */
   members?: number;
 }
@@ -956,7 +962,7 @@ export interface Limits {
   windows?: number;
   /** how many Windows out of the trash each Room may hold, personal Rooms included */
   windows_per_room?: number;
-  /** how many bytes the Cahut may keep: every version of every Window, those in the trash included, their data with its copies, and both versions of every skill */
+  /** how many bytes the Cahut may keep: every version of every Window, those in the trash included, their data with its copies, both versions of every skill, and the files of the libraries, each once */
   disk?: number;
   /** how many bytes the data of each Window may hold, its copies apart, up to 100 MiB */
   data_per_window?: number;
@@ -964,7 +970,7 @@ export interface Limits {
   rooms_per_person?: number;
   /** in an individual Cahut, how many Windows out of the trash each person may hold, over their Rooms */
   windows_per_person?: number;
-  /** in an individual Cahut, how many bytes the Windows and the skills of each person may keep, every version included */
+  /** in an individual Cahut, how many bytes the Windows, the skills and the files of each person may keep, every version included */
   disk_per_person?: number;
 }
 
@@ -1276,8 +1282,10 @@ export interface PersonUsage {
   rooms: number;
   /** Windows out of the trash, over their Rooms */
   windows: number;
-  /** bytes of every version of the Windows of their Rooms, those in the trash included, of their data, and of their skills */
+  /** bytes of every version of the Windows of their Rooms, those in the trash included, of their data, of their skills, and of the files of their libraries */
   disk: number;
+  /** the share of disk that the files of their libraries take: each once, for as long as a library, an upload or a version of a Window keeps it */
+  files_disk: number;
 }
 
 export interface Preview {
@@ -2143,8 +2151,10 @@ export interface Usage {
   rooms: number;
   /** Windows out of the trash */
   windows: number;
-  /** bytes of every version of every Window, those in the trash included, of their data, and of both versions of every skill */
+  /** bytes of every version of every Window, those in the trash included, of their data, of both versions of every skill, and of the files of the libraries */
   disk: number;
+  /** the share of disk that the files of the libraries take: each once, for as long as a library, an upload or a version of a Window keeps it */
+  files_disk: number;
 }
 
 export interface User {
@@ -2400,7 +2410,7 @@ export interface CahutOperations {
   change_password: { input: ChangePasswordInput; output: PasswordChanged };
   /** Run SQLite statements on the database of a Window of your Rooms: create tables, add columns, add, change or delete rows. Cahut copies the database first; rollback_window_data goes back to the copy. */
   change_window_data: { input: ChangeDataInput; output: ChangedData };
-  /** Say what deleting your own account would delete, what would stay, and what stops it: the Rooms that would go, with how many Windows, the team Rooms to give another owner first, and whether the administrators of the Cahut let people delete their account. It changes nothing. */
+  /** Say what deleting your own account would delete, what would stay, and what stops it: the Rooms that would go, with how many Windows and files, the team Rooms to give another owner first, and whether the administrators of the Cahut let people delete their account. It changes nothing. */
   check_account_deletion: { input: CheckAccountDeletionInput; output: AccountDeletion };
   /** Say whether a handle can go to a new person: of the form of a handle, not reserved, and held by no person and by no Room. For the administrators of the Cahut. */
   check_handle: { input: CheckHandleInput; output: HandleCheck };
@@ -2418,15 +2428,15 @@ export interface CahutOperations {
   create_token: { input: CreateTokenInput; output: NewToken };
   /** Create a person, with their personal Room, and the link where they choose their password, which goes to their e-mail address when you give one and the Cahut sends e-mail. */
   create_user: { input: CreateUserInput; output: NewUser };
-  /** Delete your own account for good: your account, your address, your sessions, this one included, your tokens and the AIs you connected, your personal Room and the team Rooms you are the only member of, with the Windows of these Rooms and their files, and the Windows you kept for yourself in the other Rooms. This cannot be undone. The team Rooms that have another owner stay, without you, and so do the Windows you published in them, without an author. Your handle becomes free. Give your current password, and type your handle. Being the only owner of a team Room that has other members stops it, until you give that Room another owner or delete it, and so does being the last administrator of the Cahut; its administrators may turn it off. check_account_deletion says what would go, what would stay and what stops it. */
+  /** Delete your own account for good: your account, your address, your sessions, this one included, your tokens and the AIs you connected, your personal Room and the team Rooms you are the only member of, with the Windows and the files of these Rooms, and the Windows you kept for yourself in the other Rooms. This cannot be undone. The team Rooms that have another owner stay, without you, and so do the Windows you published in them and the files you sent there, without an author. Your handle becomes free. Give your current password, and type your handle. Being the only owner of a team Room that has other members stops it, until you give that Room another owner or delete it, and so does being the last administrator of the Cahut; its administrators may turn it off. check_account_deletion says what would go, what would stay and what stops it. */
   delete_account: { input: DeleteAccountInput; output: DeletedUser };
   /** Delete a file from the library of its Room, for good. The Windows that show it keep it. */
   delete_file: { input: DeleteFileInput; output: DeletedFile };
-  /** Delete a team Room for good, with its members and its Windows, those in its trash included, and their files: this cannot be undone. Its address becomes free. Its owners and the administrators of the Cahut delete it; a personal Room is never deleted. */
+  /** Delete a team Room for good, with its members, its Windows, those in its trash included, and its files: this cannot be undone. Its address becomes free. Its owners and the administrators of the Cahut delete it; a personal Room is never deleted. */
   delete_room: { input: DeleteRoomInput; output: DeletedRoom };
   /** Delete a skill for good, both of its versions. */
   delete_skill: { input: DeleteInput; output: Deleted };
-  /** Delete a person for good: their account, their tokens and the AIs they connected, their personal Room and the team Rooms they are the only owner of, with the Windows of these Rooms and their files. This cannot be undone. The Windows they published in other Rooms stay, without an author. Their handle becomes free. No one deletes themself, nor the last administrator of the Cahut; disable_user stops a person and keeps what is theirs. */
+  /** Delete a person for good: their account, their tokens and the AIs they connected, their personal Room and the team Rooms they are the only owner of, with the Windows and the files of these Rooms. This cannot be undone. What they published in other Rooms and the files they sent there stay, without an author. Their handle becomes free. No one deletes themself, nor the last administrator of the Cahut; disable_user stops a person and keeps what is theirs. */
   delete_user: { input: UserInput; output: DeletedUser };
   /** Refuse the request of an AI client to connect to this Cahut. Returns the address that tells the client so. */
   deny_authorization: { input: DenyInput; output: Redirect };

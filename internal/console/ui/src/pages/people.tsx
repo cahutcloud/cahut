@@ -82,7 +82,7 @@ const t = words({
 		disabled: (name: string) => `${name} is disabled.`,
 		deletePerson: "Delete for good",
 		deleteHelp: (name: string) =>
-			`${name}, their tokens and their AIs, their personal Room and the team Rooms they are the only owner of, with the Windows of these Rooms and their files. The Windows they published in other Rooms stay. It cannot be undone.`,
+			`${name}, their tokens and their AIs, their personal Room and the team Rooms they are the only owner of, with the Windows and the files of these Rooms. The Windows they published and the files they sent in other Rooms stay, without their name. It cannot be undone.`,
 		deleteAsk: "Delete…",
 		typeToConfirm: (handle: string) => (
 			<>
@@ -174,7 +174,7 @@ const t = words({
 		disabled: (name) => `Le compte ${de(name)} est désactivé.`,
 		deletePerson: "Supprimer définitivement",
 		deleteHelp: (name) =>
-			`Le compte ${de(name)}, ses jetons et ses IA, sa Room personnelle et les Rooms d'équipe dont cette personne est la seule propriétaire, avec leurs Windows et leurs fichiers. Les Windows publiées dans d'autres Rooms restent. Cela ne s'annule pas.`,
+			`Le compte ${de(name)}, ses jetons et ses IA, sa Room personnelle et les Rooms d'équipe dont cette personne est la seule propriétaire, avec les Windows et les fichiers de ces Rooms. Les Windows publiées et les fichiers envoyés dans d'autres Rooms restent, sans son nom. Cela ne s'annule pas.`,
 		deleteAsk: "Supprimer…",
 		typeToConfirm: (handle) => (
 			<>

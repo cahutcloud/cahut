@@ -29,6 +29,9 @@ func (s *Service) purge(ctx context.Context, c *operation.Call, in RefInput) (Wi
 	if _, err := c.Tx.ExecContext(ctx, "DELETE FROM windows WHERE id = ?", w.id); err != nil {
 		return Window{}, err
 	}
+	if err := s.files.Collect(ctx, c); err != nil {
+		return Window{}, err
+	}
 	c.Log(w.Room+"/"+w.Name, fmt.Sprintf("%s %q, %s", w.Kind, w.Title, versions(w.Window)))
 	c.AfterCommit(func() { s.remove(w.id) })
 	return w.Window, nil
@@ -59,10 +62,12 @@ type DeletedRoom struct {
 	Room    string `json:"room" jsonschema:"the name of the Room, now free"`
 	Title   string `json:"title"`
 	Windows int    `json:"windows" jsonschema:"how many Windows were deleted with it, those in its trash included"`
+	Files   int    `json:"files" jsonschema:"how many files its library held, deleted with it"`
 }
 
-// deleteRoom deletes a team Room, its members and its Windows. It lives
-// with the Windows, whose files it deletes.
+// deleteRoom deletes a team Room, its members, its Windows and its library.
+// It lives with the Windows, whose files it deletes. A file of the library
+// that a Window of another Room shows stays in that Window.
 func (s *Service) deleteRoom(ctx context.Context, c *operation.Call, in DeleteRoomInput) (DeletedRoom, error) {
 	c.Log(in.Room, "")
 	a, err := room.Require(ctx, c, in.Room, room.Owner)
@@ -90,21 +95,35 @@ func (s *Service) deleteRoom(ctx context.Context, c *operation.Call, in DeleteRo
 	if err := rows.Err(); err != nil {
 		return DeletedRoom{}, err
 	}
-	// The versions and the passes of the Windows, the members of the Room
-	// and its place in the reach of AIs go with them.
+	files, err := libraryOf(ctx, c, a.ID)
+	if err != nil {
+		return DeletedRoom{}, err
+	}
+	// The versions and the passes of the Windows, the members of the Room,
+	// its files, its uploads and its place in the reach of AIs go with them.
 	if _, err := c.Tx.ExecContext(ctx, "DELETE FROM windows WHERE room_id = ?", a.ID); err != nil {
 		return DeletedRoom{}, err
 	}
 	if _, err := c.Tx.ExecContext(ctx, "DELETE FROM rooms WHERE id = ?", a.ID); err != nil {
 		return DeletedRoom{}, err
 	}
-	c.Log(a.Name, fmt.Sprintf("%q, %d Windows", a.Title, len(ids)))
+	if err := s.files.Collect(ctx, c); err != nil {
+		return DeletedRoom{}, err
+	}
+	c.Log(a.Name, fmt.Sprintf("%q, %d Windows, %d files", a.Title, len(ids), files))
 	c.AfterCommit(func() {
 		for _, id := range ids {
 			s.remove(id)
 		}
 	})
-	return DeletedRoom{Room: a.Name, Title: a.Title, Windows: len(ids)}, nil
+	return DeletedRoom{Room: a.Name, Title: a.Title, Windows: len(ids), Files: files}, nil
+}
+
+// libraryOf returns how many files the library of the Room roomID holds.
+func libraryOf(ctx context.Context, c *operation.Call, roomID int64) (int, error) {
+	var n int
+	err := c.Tx.QueryRowContext(ctx, "SELECT count(*) FROM library_files WHERE room_id = ?", roomID).Scan(&n)
+	return n, err
 }
 
 // DeletedUser is the output of delete_user and of delete_account.
@@ -113,12 +132,13 @@ type DeletedUser struct {
 	Name    string   `json:"name"`
 	Rooms   []string `json:"rooms" jsonschema:"the Rooms deleted with the person: their personal Room and the team Rooms that were theirs alone"`
 	Windows int      `json:"windows" jsonschema:"how many Windows were deleted, those in a trash included"`
+	Files   int      `json:"files" jsonschema:"how many files of the libraries of these Rooms were deleted"`
 }
 
 // deleteUser deletes a person, their personal Room and the team Rooms they
-// are the only owner of, with the Windows of these Rooms. The Windows they
-// published in the Rooms that stay keep no author. See
-// docs/adr/0047-deleting-a-person.md.
+// are the only owner of, with the Windows and the files of these Rooms. The
+// Windows they published and the files they sent in the Rooms that stay keep
+// no author. See docs/adr/0047-deleting-a-person.md.
 func (s *Service) deleteUser(ctx context.Context, c *operation.Call, in account.UserInput) (DeletedUser, error) {
 	c.Log(in.User, "")
 	u, err := account.Deletable(ctx, c, in.User)
@@ -149,12 +169,12 @@ func (s *Service) deleteUser(ctx context.Context, c *operation.Call, in account.
 	if err := rows.Err(); err != nil {
 		return DeletedUser{}, err
 	}
-	ids, err := s.erase(ctx, c, u, roomIDs, false)
+	ids, files, err := s.erase(ctx, c, u, roomIDs, false)
 	if err != nil {
 		return DeletedUser{}, err
 	}
-	out.Windows = len(ids)
-	c.Log(u.Handle, fmt.Sprintf("%q, Rooms %s, %d Windows", u.Name, strings.Join(out.Rooms, " "), len(ids)))
+	out.Windows, out.Files = len(ids), files
+	c.Log(u.Handle, erased(out))
 	c.AfterCommit(func() {
 		for _, id := range ids {
 			s.remove(id)
@@ -163,14 +183,20 @@ func (s *Service) deleteUser(ctx context.Context, c *operation.Call, in account.
 	return out, nil
 }
 
+// erased is what the Logbook, and the Knock of an AI, say of a person who
+// goes: numbers, and the name of no file.
+func erased(d DeletedUser) string {
+	return fmt.Sprintf("%q, Rooms %s, %d Windows, %d files", d.Name, strings.Join(d.Rooms, " "), d.Windows, d.Files)
+}
+
 // erase deletes the person u, and the Rooms rooms with their Windows, those
-// in their trash included, for delete_user and delete_account. It returns
-// the ids of the Windows it deleted, whose files the caller removes once
-// the call commits. With drafts, the Windows that u kept for themself in
-// the Rooms that stay go too, as their Room does not see them; without, they
-// open to their Room. See docs/adr/0059-people-delete-their-own-account.md.
-func (s *Service) erase(ctx context.Context, c *operation.Call, u account.User, rooms []int64, drafts bool) ([]int64, error) {
-	var ids []int64
+// in their trash included, and their libraries, for delete_user and
+// delete_account. It returns the ids of the Windows it deleted, whose files
+// the caller removes once the call commits, and how many files the libraries
+// held. With drafts, the Windows that u kept for themself in the Rooms that
+// stay go too, as their Room does not see them; without, they open to their
+// Room. See docs/adr/0059-people-delete-their-own-account.md.
+func (s *Service) erase(ctx context.Context, c *operation.Call, u account.User, rooms []int64, drafts bool) (ids []int64, files int, err error) {
 	// deleted runs a DELETE that returns the ids of the Windows it deleted.
 	deleted := func(query string, arg int64) error {
 		rows, err := c.Tx.QueryContext(ctx, query, arg)
@@ -188,26 +214,31 @@ func (s *Service) erase(ctx context.Context, c *operation.Call, u account.User, 
 		return rows.Err()
 	}
 	for _, room := range rooms {
+		n, err := libraryOf(ctx, c, room)
+		if err != nil {
+			return nil, 0, err
+		}
+		files += n
 		if err := deleted("DELETE FROM windows WHERE room_id = ? RETURNING id", room); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if _, err := c.Tx.ExecContext(ctx, "DELETE FROM rooms WHERE id = ?", room); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	// The Windows of the Rooms that go are gone already: the drafts left
 	// are in the Rooms that stay.
 	if drafts {
 		if err := deleted("DELETE FROM windows WHERE created_by = ? AND access = 'author' RETURNING id", u.ID); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 	// What the person did elsewhere stays, without their name: the Windows
-	// and versions they published lose their author with the foreign keys,
-	// and their invitations and share links lose it here. The Windows they
-	// kept for themselves, when they stay, open to their Room, which no
-	// author holds any more. The rest of what is theirs goes with them. See
-	// docs/adr/0053-windows-for-their-author-alone.md.
+	// and versions they published, and the files they sent, lose their author
+	// with the foreign keys, and their invitations and share links lose it
+	// here. The Windows they kept for themselves, when they stay, open to
+	// their Room, which no author holds any more. The rest of what is theirs
+	// goes with them. See docs/adr/0053-windows-for-their-author-alone.md.
 	for _, q := range []string{
 		"UPDATE windows SET access = 'room' WHERE created_by = ? AND access = 'author'",
 		"UPDATE invitations SET invited_by = NULL WHERE invited_by = ?",
@@ -215,8 +246,8 @@ func (s *Service) erase(ctx context.Context, c *operation.Call, u account.User, 
 		"DELETE FROM users WHERE id = ?",
 	} {
 		if _, err := c.Tx.ExecContext(ctx, q, u.ID); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
-	return ids, nil
+	return ids, files, s.files.Collect(ctx, c)
 }

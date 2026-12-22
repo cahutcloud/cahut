@@ -24,6 +24,7 @@ import (
 	"cahut.cloud/internal/account"
 	"cahut.cloud/internal/address"
 	"cahut.cloud/internal/disk"
+	"cahut.cloud/internal/library"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/room"
 	"cahut.cloud/internal/settings"
@@ -46,6 +47,7 @@ type Service struct {
 	base     string
 	frameKey []byte
 	data     *windata.Pool
+	files    *library.Service
 	copies   copies
 	// ModeratorOpens reports whether the frame f of a moderator still opens
 	// its Window, for the data that its pages read as for its files; without
@@ -57,9 +59,10 @@ type Service struct {
 // NewService returns a service that keeps Window files under dir, gives
 // Window addresses under base, the address of the Cahut with its final
 // slash, or none when base is empty, and signs the frames of previews with
-// frameKey, and runs the SQL of their databases with data.
-func NewService(dir, base string, frameKey []byte, data *windata.Pool) *Service {
-	return &Service{dir: dir, base: base, frameKey: frameKey, data: data}
+// frameKey, runs the SQL of their databases with data, and shows the files
+// of the libraries that files keeps.
+func NewService(dir, base string, frameKey []byte, data *windata.Pool, files *library.Service) *Service {
+	return &Service{dir: dir, base: base, frameKey: frameKey, data: data, files: files}
 }
 
 // PermanentPrefix starts the path of the permanent address of every
@@ -148,7 +151,7 @@ func (s *Service) Register(r *operation.Registry) {
 	operation.Register(r, &operation.Op[DeleteRoomInput, DeletedRoom]{
 		Name:  "delete_room",
 		Title: "Delete a team Room",
-		Description: "Delete a team Room for good, with its members and its Windows, those in its trash included, and their files: " +
+		Description: "Delete a team Room for good, with its members, its Windows, those in its trash included, and its files: " +
 			"this cannot be undone. Its address becomes free. Its owners and the administrators of the Cahut delete it; " +
 			"a personal Room is never deleted.",
 		KnockFirst: true,
@@ -158,8 +161,8 @@ func (s *Service) Register(r *operation.Registry) {
 		Name:  "delete_user",
 		Title: "Delete a person for good",
 		Description: "Delete a person for good: their account, their tokens and the AIs they connected, their personal Room " +
-			"and the team Rooms they are the only owner of, with the Windows of these Rooms and their files. This cannot be undone. " +
-			"The Windows they published in other Rooms stay, without an author. Their handle becomes free. " +
+			"and the team Rooms they are the only owner of, with the Windows and the files of these Rooms. This cannot be undone. " +
+			"What they published in other Rooms and the files they sent there stay, without an author. Their handle becomes free. " +
 			"No one deletes themself, nor the last administrator of the Cahut; disable_user stops a person and keeps what is theirs.",
 		Level:      operation.CahutAdmin,
 		KnockFirst: true,
@@ -169,7 +172,7 @@ func (s *Service) Register(r *operation.Registry) {
 		Name:  "check_account_deletion",
 		Title: "Check what deleting your account deletes",
 		Description: "Say what deleting your own account would delete, what would stay, and what stops it: " +
-			"the Rooms that would go, with how many Windows, the team Rooms to give another owner first, " +
+			"the Rooms that would go, with how many Windows and files, the team Rooms to give another owner first, " +
 			"and whether the administrators of the Cahut let people delete their account. It changes nothing.",
 		PeopleOnly: true,
 		ReadOnly:   true,
@@ -180,9 +183,9 @@ func (s *Service) Register(r *operation.Registry) {
 		Title: "Delete your account for good",
 		Description: "Delete your own account for good: your account, your address, your sessions, this one included, " +
 			"your tokens and the AIs you connected, your personal Room and the team Rooms you are the only member of, " +
-			"with the Windows of these Rooms and their files, and the Windows you kept for yourself in the other Rooms. " +
-			"This cannot be undone. The team Rooms that have another owner stay, without you, and so do the Windows you published in them, " +
-			"without an author. Your handle becomes free. Give your current password, and type your handle. " +
+			"with the Windows and the files of these Rooms, and the Windows you kept for yourself in the other Rooms. " +
+			"This cannot be undone. The team Rooms that have another owner stay, without you, and so do the Windows you published in them " +
+			"and the files you sent there, without an author. Your handle becomes free. Give your current password, and type your handle. " +
 			"Being the only owner of a team Room that has other members stops it, until you give that Room another owner or delete it, " +
 			"and so does being the last administrator of the Cahut; its administrators may turn it off. " +
 			"check_account_deletion says what would go, what would stay and what stops it.",
@@ -578,6 +581,9 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 		return Window{}, err
 	}
 	if _, err := c.Tx.ExecContext(ctx, "DELETE FROM window_versions WHERE window_id = ? AND number = ?", w.id, dropped); err != nil {
+		return Window{}, err
+	}
+	if err := s.files.Collect(ctx, c); err != nil { // those that this version alone showed
 		return Window{}, err
 	}
 	_, err = c.Tx.ExecContext(ctx, `

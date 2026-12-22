@@ -93,13 +93,15 @@ const t = words({
 		goes: "What goes",
 		goesTeam: "Your personal Room and the team Rooms where you are the only member, with their Windows, files and data.",
 		goesRooms: "Your Rooms, with their Windows, files and data.",
+		held: (windows: number, files: number) => `${plural(windows, "Window", "Windows")}, ${plural(files, "file", "files")}`,
 		personalRoom: "Personal Room",
 		teamRoom: "Team Room",
 		room: "Room",
 		drafts: "Windows you keep for yourself, in other Rooms",
 		stays: "What stays",
 		staysRooms: (n: number): string =>
-			n === 1 ? "A team Room that has another owner stays, without you." : "Team Rooms that have another owner stay, without you.",
+			(n === 1 ? "A team Room that has another owner stays, without you." : "Team Rooms that have another owner stay, without you.") +
+			" The files you sent there stay too, without your name.",
 		staysPublished: (n: number) =>
 			`What you published in other Rooms stays, without an author: ${plural(n, "Window", "Windows")}.`,
 		lastAdmin: (link: boolean) => (
@@ -212,15 +214,17 @@ const t = words({
 		goesTeam:
 			"Votre Room personnelle et les Rooms d'équipe dont vous êtes l'unique membre, avec leurs Windows, leurs fichiers et leurs données.",
 		goesRooms: "Vos Rooms, avec leurs Windows, leurs fichiers et leurs données.",
+		held: (windows, files) => `${plural(windows, "Window", "Windows")}, ${plural(files, "fichier", "fichiers")}`,
 		personalRoom: "Room personnelle",
 		teamRoom: "Room d'équipe",
 		room: "Room",
 		drafts: "Windows que vous gardez pour vous, dans d'autres Rooms",
 		stays: "Ce qui reste",
 		staysRooms: (n) =>
-			n === 1
+			(n === 1
 				? "Une Room d'équipe qui a une autre personne propriétaire reste, sans vous."
-				: "Les Rooms d'équipe qui ont une autre personne propriétaire restent, sans vous.",
+				: "Les Rooms d'équipe qui ont une autre personne propriétaire restent, sans vous.") +
+			" Les fichiers que vous y avez envoyés restent aussi, sans votre nom.",
 		staysPublished: (n) =>
 			`Ce que vous avez publié dans d'autres Rooms reste, sans auteur : ${plural(n, "Window", "Windows")}.`,
 		lastAdmin: (link) => (
@@ -676,7 +680,7 @@ function DeleteAccount({ onDeleted }: { onDeleted: () => void }) {
 						<div class="leaving__block">
 							<h3 class="leaving__title">{t.goes}</h3>
 							<p class="c-small c-muted">{api.individual ? t.goesRooms : t.goesTeam}</p>
-							<LeavingRooms rooms={d.rooms} detail={(r) => `${kind(r)} · ${plural(r.windows, "Window", "Windows")}`}>
+							<LeavingRooms rooms={d.rooms} detail={(r) => `${kind(r)} · ${t.held(r.windows, r.files)}`}>
 								{d.drafts > 0 && (
 									<li class="leaving__row">
 										<span>{t.drafts}</span>

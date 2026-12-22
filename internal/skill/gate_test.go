@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"cahut.cloud/internal/account"
+	"cahut.cloud/internal/library"
 	"cahut.cloud/internal/logbook"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/room"
@@ -50,7 +51,8 @@ func setupGate(t *testing.T) *gated {
 	skill.Register(r, nil)
 	data := windata.NewPool(windata.Options{})
 	t.Cleanup(data.Close)
-	window.NewService(filepath.Join(dir, "windows"), "https://cahut.test/", []byte("the key that signs frames in tests"), data).Register(r)
+	files := library.NewService(filepath.Join(dir, "library"), "https://cahut.test/", "https://cahut.test/console/", []byte("the key of a library in tests"))
+	window.NewService(filepath.Join(dir, "windows"), "https://cahut.test/", []byte("the key that signs frames in tests"), data, files).Register(r)
 
 	g := &gated{r: r, db: db}
 	for _, p := range []struct {

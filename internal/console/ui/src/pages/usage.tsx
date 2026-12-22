@@ -27,8 +27,9 @@ const t = words({
 		yourWindowsHelp: "Out of the trash, in your Rooms.",
 		perRoom: (n: string) => ` At most ${n} in each Room.`,
 		disk: "Disk",
-		diskHelp: "Every version of every Window, the trash included.",
-		yourDiskHelp: "Every version of your Windows, the trash included.",
+		diskHelp: "Every version of every Window, the trash included, and the files of the libraries.",
+		yourDiskHelp: "Every version of your Windows, the trash included, and your files.",
+		inFiles: (size: string) => `Including ${size} of files.`,
 		of: (limit: string) => `of ${limit}`,
 		ofLimit: (now: string, limit: string) => `${now} of ${limit}`,
 		noLimit: "No limit",
@@ -53,8 +54,9 @@ const t = words({
 		yourWindowsHelp: "Hors de la corbeille, dans vos Rooms.",
 		perRoom: (n) => ` Au plus ${n} dans chaque Room.`,
 		disk: "Disque",
-		diskHelp: "Toutes les versions de toutes les Windows, corbeille comprise.",
-		yourDiskHelp: "Toutes les versions de vos Windows, corbeille comprise.",
+		diskHelp: "Toutes les versions de toutes les Windows, corbeille comprise, et les fichiers des bibliothèques.",
+		yourDiskHelp: "Toutes les versions de vos Windows, corbeille comprise, et vos fichiers.",
+		inFiles: (size) => `Dont ${size} de fichiers.`,
 		of: (limit) => `sur ${limit}`,
 		ofLimit: (now, limit) => `${now} sur ${limit}`,
 		noLimit: "Aucune limite",
@@ -66,8 +68,8 @@ const t = words({
 /** Where a gauge turns to say that its limit is near: where the banner of the overview and the e-mails warn too. */
 const near = nearLimit / 100;
 
-/** A thing that the limits count: what is held, and its limit if it has one. */
-type Count = { key: string; name: string; help: string; now: number; limit?: number; disk?: boolean };
+/** A thing that the limits count: what is held, its limit if it has one, and for the disk the share of the files. */
+type Count = { key: string; name: string; help: string; now: number; limit?: number; disk?: boolean; files?: number };
 
 /**
  * What the Cahut holds, as its reader may read it: the whole Cahut for the
@@ -96,7 +98,7 @@ export function Usage({ settings: s, admin }: { settings: Settings; admin: boole
 				now: u.windows,
 				limit: l.windows,
 			},
-			{ key: "disk", name: t.disk, help: t.diskHelp, now: u.disk, limit: l.disk, disk: true },
+			{ key: "disk", name: t.disk, help: t.diskHelp, now: u.disk, limit: l.disk, disk: true, files: u.files_disk },
 		);
 	}
 	const yours: Count[] = [];
@@ -106,7 +108,7 @@ export function Usage({ settings: s, admin }: { settings: Settings; admin: boole
 		yours.push(
 			{ key: "rooms", name: t.rooms, help: t.yourRoomsHelp, now: y.rooms, limit: l.rooms_per_person },
 			{ key: "windows", name: t.windows, help: t.yourWindowsHelp, now: y.windows, limit: l.windows_per_person },
-			{ key: "disk", name: t.disk, help: t.yourDiskHelp, now: y.disk, limit: l.disk_per_person, disk: true },
+			{ key: "disk", name: t.disk, help: t.yourDiskHelp, now: y.disk, limit: l.disk_per_person, disk: true, files: y.files_disk },
 		);
 	}
 	// The administrators of the Cahut read its limits in full on their own
@@ -158,6 +160,7 @@ function Tile({ count: c }: { count: Count }) {
 				<Gauge now={c.now} limit={limit} label={c.name} text={t.ofLimit(show(c.now), show(limit))} />
 			)}
 			{state && <span class="c-badge c-badge--warning usage__state">{state}</span>}
+			{c.files !== undefined && c.files > 0 && <span class="c-small">{t.inFiles(bytes(c.files))}</span>}
 			<span class="c-field__help">{c.help}</span>
 		</article>
 	);

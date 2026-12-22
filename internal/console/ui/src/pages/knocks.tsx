@@ -8,7 +8,7 @@ import { explain } from "../api";
 import type { Activation, Answer, Knock } from "../api.gen";
 import { CopyField, Failure, PageHead, useArmed } from "../components";
 import { useConsole } from "../context";
-import { de, locale, words } from "../i18n";
+import { de, locale, plural, words } from "../i18n";
 import { useLoad } from "../load";
 import { href, Link } from "../router";
 
@@ -26,12 +26,15 @@ const t = words({
 			updateWindow: (window: string) => `publish a new version of ${window}, in which anyone changes or deletes what its readers wrote`,
 			changeWindowData: (window: string, what: string) => `change the data of ${window}, which removes or renames ${what}`,
 			purgeWindow: (window: string) => `delete ${window} for good, with its versions and its files`,
-			deleteRoom: (room: string) => `delete the Room ${room} for good, with its Windows and their files`,
+			held: (windows: number, files: number) => `${plural(windows, "Window", "Windows")} and ${plural(files, "file", "files")}`,
+			deleteRoom: (room: string, held: string | undefined) =>
+				`delete the Room ${room} for good, with ${held ?? "its Windows and its files"}`,
 			createUser: (name: string, handle: string, admin: boolean) =>
 				`add ${name} (${handle}) to this Cahut${admin ? ", as an administrator" : ""}`,
 			setUserRole: (user: string, admin: boolean) => `make ${user} ${admin ? "an administrator" : "a member"} of this Cahut`,
 			disableUser: (user: string) => `disable ${user}: their sessions end, and their AIs stop`,
-			deleteUser: (user: string) => `delete ${user} for good, with their personal Room, the team Rooms they alone own, and the Windows of these Rooms`,
+			deleteUser: (user: string, held: string | undefined) =>
+				`delete ${user} for good, with their personal Room and the team Rooms they alone own: ${held ?? "their Windows and their files"}`,
 			enableUser: (user: string) => `enable ${user} again`,
 			addRoomMember: (user: string, room: string, owner: boolean) => `add ${user} to the Room ${room}${owner ? ", as an owner" : ""}`,
 			setRoomMemberRole: (user: string, room: string, owner: boolean) =>
@@ -81,12 +84,13 @@ const t = words({
 			updateWindow: (window) => `publier une nouvelle version de ${window}, où quiconque modifie ou supprime ce que ses lecteurs ont écrit`,
 			changeWindowData: (window, what) => `changer les données de ${window}, ce qui supprime ou renomme ${what}`,
 			purgeWindow: (window) => `supprimer définitivement ${window}, avec ses versions et ses fichiers`,
-			deleteRoom: (room) => `supprimer définitivement la Room ${room}, avec ses Windows et leurs fichiers`,
+			held: (windows, files) => `${plural(windows, "Window", "Windows")} et ${plural(files, "fichier", "fichiers")}`,
+			deleteRoom: (room, held) => `supprimer définitivement la Room ${room}, avec ${held ?? "ses Windows et ses fichiers"}`,
 			createUser: (name, handle, admin) => `ajouter ${name} (${handle}) à cette Cahut${admin ? ", comme administrateur" : ""}`,
 			setUserRole: (user, admin) => `faire ${de(user)} ${admin ? "un administrateur" : "un membre"} de cette Cahut`,
 			disableUser: (user) => `désactiver ${user} : ses sessions se terminent, et ses IA s'arrêtent`,
-			deleteUser: (user) =>
-				`supprimer définitivement ${user}, avec sa Room personnelle, les Rooms d'équipe dont cette personne est la seule propriétaire, et les Windows de ces Rooms`,
+			deleteUser: (user, held) =>
+				`supprimer définitivement ${user}, avec sa Room personnelle et les Rooms d'équipe dont cette personne est la seule propriétaire : ${held ?? "leurs Windows et leurs fichiers"}`,
 			enableUser: (user) => `réactiver ${user}`,
 			addRoomMember: (user, room, owner) => `ajouter ${user} à la Room ${room}${owner ? ", comme propriétaire" : ""}`,
 			setRoomMemberRole: (user, room, owner) => `faire ${de(user)} ${owner ? "un propriétaire" : "un membre"} de la Room ${room}`,
@@ -138,6 +142,12 @@ function text(v: unknown): string {
 	return typeof v === "string" ? v : "";
 }
 
+/** How many Windows and files a deletion takes, which the detail of its Logbook entry ends with. */
+function held(k: Knock): string | undefined {
+	const counts = /(\d+) Windows, (\d+) files$/.exec(k.detail ?? "");
+	return counts ? t.asks.held(Number(counts[1]), Number(counts[2])) : undefined;
+}
+
 /** What a Knock asks, after "Wants to", as in "make olivier/q3 public". */
 export function asks(k: Knock): string {
 	const i = k.input;
@@ -156,7 +166,7 @@ export function asks(k: Knock): string {
 		case "purge_window":
 			return t.asks.purgeWindow(k.target ?? text(i.window));
 		case "delete_room":
-			return t.asks.deleteRoom(room);
+			return t.asks.deleteRoom(room, held(k));
 		case "create_user":
 			return t.asks.createUser(text(i.name), text(i.handle), Boolean(i.admin));
 		case "set_user_role":
@@ -164,7 +174,7 @@ export function asks(k: Knock): string {
 		case "disable_user":
 			return t.asks.disableUser(user);
 		case "delete_user":
-			return t.asks.deleteUser(user);
+			return t.asks.deleteUser(user, held(k));
 		case "enable_user":
 			return t.asks.enableUser(user);
 		case "add_room_member":

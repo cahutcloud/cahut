@@ -17,6 +17,7 @@ import (
 	"cahut.cloud/internal/account"
 	"cahut.cloud/internal/address"
 	"cahut.cloud/internal/disk"
+	"cahut.cloud/internal/library"
 	"cahut.cloud/internal/logbook"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/room"
@@ -46,7 +47,8 @@ func setup(t *testing.T) *fixture {
 	room.Register(r)
 	data := windata.NewPool(windata.Options{})
 	t.Cleanup(data.Close)
-	s := NewService(filepath.Join(dir, "windows"), "https://cahut.test/", frameKey, data)
+	s := NewService(filepath.Join(dir, "windows"), "https://cahut.test/", frameKey, data,
+		library.NewService(filepath.Join(dir, "library"), "https://cahut.test/", "https://cahut.test/console/", []byte("the key of a library in tests")))
 	s.Register(r)
 
 	f := &fixture{r: r, db: db, s: s}

@@ -150,7 +150,7 @@ func CheckWindow(ctx context.Context, c *operation.Call, roomID int64, room stri
 // limit of its disk. A call that adds nothing, or frees bytes, always
 // passes.
 func CheckDisk(ctx context.Context, c *operation.Call, roomID, added int64) error {
-	return checkDisk(ctx, c, added, "purge Windows from the trash, since they still count",
+	return checkDisk(ctx, c, added, 0, "purge Windows from the trash, since they still count",
 		func() (int64, error) { return ownerOf(ctx, c, roomID) })
 }
 
@@ -159,14 +159,32 @@ func CheckDisk(ctx context.Context, c *operation.Call, roomID, added int64) erro
 // disk. owner is the person of a personal skill, zero for a skill of the
 // Cahut. See docs/adr/0064-the-skills-of-a-cahut.md.
 func CheckSkillDisk(ctx context.Context, c *operation.Call, owner, added int64) error {
-	return checkDisk(ctx, c, added, "delete a skill, or purge Windows from the trash, since both count",
+	return checkDisk(ctx, c, added, 0, "delete a skill, or purge Windows from the trash, since both count",
 		func() (int64, error) { return owner, nil })
 }
 
-// checkDisk checks the limits of the disk for added bytes, with what frees
-// some in advice, and the person whose limit counts in an individual Cahut,
-// if any, from ownerOf.
-func checkDisk(ctx context.Context, c *operation.Call, added int64, advice string, ownerOf func() (int64, error)) error {
+// CheckFileDisk returns an error wrapping operation.ErrForbidden when adding
+// added bytes to the library of the Room roomID would take the Cahut past a
+// limit of its disk. See docs/adr/0067-a-library-of-files-in-each-room.md.
+func CheckFileDisk(ctx context.Context, c *operation.Call, roomID, added int64) error {
+	return checkFileDisk(ctx, c, roomID, added, 0)
+}
+
+// CheckFileAdded is CheckFileDisk for a file of size bytes that the library
+// holds already, at the end of its upload.
+func CheckFileAdded(ctx context.Context, c *operation.Call, roomID, size int64) error {
+	return checkFileDisk(ctx, c, roomID, size, size)
+}
+
+func checkFileDisk(ctx context.Context, c *operation.Call, roomID, added, counted int64) error {
+	return checkDisk(ctx, c, added, counted, "delete files that no Window shows, or purge Windows from the trash",
+		func() (int64, error) { return ownerOf(ctx, c, roomID) })
+}
+
+// checkDisk checks the limits of the disk for added bytes, of which the
+// Cahut counts counted already, with what frees some in advice, and the
+// person whose limit counts in an individual Cahut, if any, from ownerOf.
+func checkDisk(ctx context.Context, c *operation.Call, added, counted int64, advice string, ownerOf func() (int64, error)) error {
 	if added <= 0 {
 		return nil
 	}
@@ -179,6 +197,7 @@ func checkDisk(ctx context.Context, c *operation.Call, added int64, advice strin
 		if err != nil {
 			return err
 		}
+		used -= counted
 		if used+added > *l.Disk {
 			return operation.Forbiddenf("%s: %s, or %s",
 				full(c, kind, Bytes(added)+" more",
@@ -198,6 +217,7 @@ func checkDisk(ctx context.Context, c *operation.Call, added int64, advice strin
 		if err != nil {
 			return err
 		}
+		u.Disk -= counted
 		if u.Disk+added > *l.DiskPerPerson {
 			who, err := holder(ctx, c, owner)
 			if err != nil {
@@ -235,13 +255,13 @@ type person struct{ has, holds, keeps, them string }
 
 func holder(ctx context.Context, c *operation.Call, userID int64) (person, error) {
 	if userID == c.Actor.UserID {
-		return person{has: "you have", holds: "you hold", keeps: "your Windows keep", them: "them"}, nil
+		return person{has: "you have", holds: "you hold", keeps: "your Windows and your files keep", them: "them"}, nil
 	}
 	var handle string
 	if err := c.Tx.QueryRowContext(ctx, "SELECT handle FROM users WHERE id = ?", userID).Scan(&handle); err != nil {
 		return person{}, err
 	}
-	return person{has: handle + " has", holds: handle + " holds", keeps: "the Windows of " + handle + " keep", them: "them"}, nil
+	return person{has: handle + " has", holds: handle + " holds", keeps: "the Windows and the files of " + handle + " keep", them: "them"}, nil
 }
 
 // askForMore says how the caller gets a higher limit: an administrator of

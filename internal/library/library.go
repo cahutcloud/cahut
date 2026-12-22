@@ -19,6 +19,9 @@ const (
 	// UploadTTL is how long an upload may last: what it sent goes after
 	// that, when it did not end.
 	UploadTTL = 24 * time.Hour
+	// StalledAfter is how long an upload may be silent before it gives its
+	// place to another one of the same person.
+	StalledAfter = 10 * time.Minute
 	// PartSize is how much of a file its sender gives in one request, and
 	// how much arrives between two looks at the free space of the disk.
 	PartSize = 8 << 20

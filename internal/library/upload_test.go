@@ -685,8 +685,13 @@ func TestLibraryIsFull(t *testing.T) {
 	_, err := f.tryStart(f.olivier, "", "photo.jpg", 5)
 	refused(t, err, "library_full")
 	f.start(t, f.camille, "", "photo.jpg", 5) // another library
-	// Replacing a file takes no place.
-	f.replace(t, f.olivier, "olivier/1.jpg", "photo.jpg", "newer")
+	// A replacement is a file on its way too.
+	replace := func() (string, error) {
+		out, err := invoke[Started](f, f.olivier, "start_upload", StartInput{Replace: "olivier/1.jpg", Size: 5})
+		return out.Upload, err
+	}
+	_, err = replace()
+	refused(t, err, "library_full")
 
 	// An upload that ends keeps its place, and one that is canceled gives it.
 	f.send(t, last, 0, []byte("photo"))
@@ -695,11 +700,82 @@ func TestLibraryIsFull(t *testing.T) {
 	}
 	_, err = f.tryStart(f.olivier, "", "photo.jpg", 5)
 	refused(t, err, "library_full")
-	f.exec(t, "DELETE FROM library_files WHERE name = '1.jpg'")
+	f.exec(t, "DELETE FROM library_files WHERE name = '2.jpg'")
 	if err := f.cancel(f.start(t, f.olivier, "", "photo.jpg", 5)); err != nil {
 		t.Fatal(err)
 	}
+	last, err = replace()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.tryStart(f.olivier, "", "photo.jpg", 5)
+	refused(t, err, "library_full")
+	// Once it ended, it takes no place beside the file that it replaced.
+	f.send(t, last, 0, []byte("newer"))
+	if _, err := f.finish(FinishInput{Upload: last}); err != nil {
+		t.Fatal(err)
+	}
 	f.start(t, f.olivier, "", "photo.jpg", 5)
+}
+
+// silent has the last bytes of an upload come d ago.
+func (f *fixture) silent(t *testing.T, upload string, d time.Duration) {
+	t.Helper()
+	at := time.Now().Add(-d)
+	if err := os.Chtimes(f.where(t, upload), at, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStalledUploadGivesItsPlace checks that an upload gives its place among
+// the 2,000 files of a Room, once it has been silent for StalledAfter, to
+// another one of its person in the same Room, and to no other.
+func TestStalledUploadGivesItsPlace(t *testing.T) {
+	f := setup(t)
+	f.marketing(t)
+	id, _ := f.content(t, time.Now())
+	f.exec(t, `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO library_files (room_id, name, name_key, content_id, changed_at) SELECT r.id, i || '.jpg', i || '.jpg', ?, ? FROM n, rooms r WHERE r.name = 'marketing'`,
+		MaxFiles-2, id, store.FormatTime(time.Now()))
+	elsewhere, theirs := f.start(t, f.olivier, "", "photo.jpg", 5), f.start(t, f.camille, "marketing", "photo.jpg", 5)
+	mine := f.start(t, f.olivier, "marketing", "photo.jpg", 5)
+	f.silent(t, elsewhere, 3*StalledAfter)
+	f.silent(t, theirs, 2*StalledAfter)
+	f.silent(t, mine, StalledAfter-time.Minute)
+	_, err := f.tryStart(f.olivier, "marketing", "photo.jpg", 5)
+	refused(t, err, "library_full")
+
+	f.silent(t, mine, StalledAfter+time.Minute)
+	f.start(t, f.olivier, "marketing", "photo.jpg", 5)
+	for upload, stays := range map[string]bool{elsewhere: true, theirs: true, mine: false} {
+		if _, err := f.s.Received(context.Background(), f.db, upload); (err == nil) != stays {
+			t.Errorf("Received = %v, want an upload that stays: %t", err, stays)
+		}
+	}
+	_, err = f.tryStart(f.olivier, "marketing", "photo.jpg", 5)
+	refused(t, err, "library_full")
+}
+
+// TestStalledUploadGivesItsDisk checks that what a silent upload sent makes
+// room for another one on a disk almost full.
+func TestStalledUploadGivesItsDisk(t *testing.T) {
+	f := setup(t)
+	defer func(old func(string) (int64, error)) { disk.Free = old }(disk.Free)
+	disk.Free = func(string) (int64, error) { return disk.MinFreeSpace + 300*mib, nil }
+	upload := f.start(t, f.olivier, "", "one.mov", 300*mib)
+	disk.Free = func(string) (int64, error) { return disk.MinFreeSpace + 100*mib, nil }
+	if err := os.Truncate(f.where(t, upload), 200*mib); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.tryStart(f.olivier, "", "two.mov", 300*mib)
+	refused(t, err, "disk_almost_full")
+	f.silent(t, upload, StalledAfter+time.Minute)
+	_, err = f.tryStart(f.olivier, "", "two.mov", 300*mib+1)
+	refused(t, err, "disk_almost_full")
+	f.start(t, f.olivier, "", "two.mov", 300*mib)
+	if n := len(f.onDisk(t)); n != 1 {
+		t.Errorf("%d files on the disk, want the new one", n)
+	}
 }
 
 // TestUploadsLeaveTheDiskItsSpace announces together two uploads that fit

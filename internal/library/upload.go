@@ -177,17 +177,7 @@ func (s *Service) begin(ctx context.Context, c *operation.Call, to room.Access, 
 	case file.size > MaxFile:
 		return Started{}, errFileTooLarge
 	}
-	var files int
-	err := c.Tx.QueryRowContext(ctx, `
-		SELECT (SELECT count(*) FROM library_files WHERE room_id = ?1) +
-			(SELECT count(*) FROM library_uploads WHERE room_id = ?1 AND content_id IS NOT NULL AND replaces IS NULL)`, to.ID).Scan(&files)
-	if err != nil {
-		return Started{}, err
-	}
-	if files >= MaxFiles && old.ID == 0 { // a replacement takes no place
-		return Started{}, errLibraryFull
-	}
-	if err := disk.Check(s.dir, file.size); err != nil {
+	if err := s.makePlace(ctx, c, to.ID, from.user, file.size); err != nil {
 		return Started{}, err
 	}
 
@@ -199,7 +189,7 @@ func (s *Service) begin(ctx context.Context, c *operation.Call, to room.Access, 
 		return Started{}, err
 	}
 	var content int64
-	err = c.Tx.QueryRowContext(ctx, "INSERT INTO library_contents (uid, size, type, created_at) VALUES (?, ?, ?, ?) RETURNING id",
+	err := c.Tx.QueryRowContext(ctx, "INSERT INTO library_contents (uid, size, type, created_at) VALUES (?, ?, ?, ?) RETURNING id",
 		uid, file.size, mediatype.Of(name), store.FormatTime(c.Now)).Scan(&content)
 	if err != nil {
 		return Started{}, err
@@ -644,9 +634,12 @@ func (s *Service) finish(ctx context.Context, c *operation.Call, in FinishInput)
 	c.Log(f.File, settings.Bytes(f.Size))
 	if u.replaces != 0 {
 		c.Log(f.File, inPlace(f.Size, former))
-		err = s.Collect(ctx, c) // the former content, unless a Window shows it
+		if err := s.Collect(ctx, c); err != nil { // the former content, unless a Window shows it
+			return Added{}, err
+		}
 	}
-	return Added{File: f}, err
+	// The limits may be lower than when the upload began.
+	return Added{File: f}, settings.CheckFileAdded(ctx, c, u.room, f.Size)
 }
 
 // enter puts in the library of its Room what the upload u sent, and returns
