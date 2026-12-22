@@ -94,7 +94,7 @@ func (s *Service) registerUploads(r *operation.Registry) {
 		Name:  "start_upload",
 		Title: "Start sending a file",
 		Description: "Start sending a file to the library of a Room. Send its bytes in parts to the address of the upload, " +
-			"then call finish_upload: the file enters the library, or replaces another, only then. An upload left unfinished is erased after 24 hours.",
+			"then call finish_upload: the file enters the library, or replaces another, only then. An upload left unfinished is erased after 24 hours, or once silent for 10 minutes when its person needs its place for another.",
 		PeopleOnly: true,
 		Run:        s.start,
 	})
@@ -105,7 +105,7 @@ func (s *Service) registerUploads(r *operation.Registry) {
 			"Called again for the same upload, it returns that file as it is now, which someone may have renamed or replaced since.",
 		PeopleOnly: true,
 		Visitors:   true,
-		PerFile:    true,
+		Secret:     "the upload",
 		Prepare:    s.prepareFinish,
 		Run:        s.finish,
 	})
@@ -115,7 +115,7 @@ func (s *Service) registerUploads(r *operation.Registry) {
 		Description: "Stop an upload that has not ended, and erase what it sent.",
 		PeopleOnly:  true,
 		Visitors:    true,
-		PerFile:     true,
+		Secret:      "the upload",
 		Prepare:     s.prepareCancel,
 		Run:         s.cancel,
 	})
@@ -147,9 +147,24 @@ func (s *Service) start(ctx context.Context, c *operation.Call, in StartInput) (
 // link of an AI that acts for them.
 type sender struct {
 	user        int64
+	handle      string
 	token, conn int64  // what the AI of the link acts with
 	client      string // the AI of the link
-	link        string // the number of the link
+	link        string // the number of the link, or nothing
+}
+
+// actsIn has a call that carries no session act for its sender: the Logbook
+// names the person, with the AI whose link they sent through, and not the
+// address of whoever holds the link or the secret of the upload.
+func (f sender) actsIn(c *operation.Call) {
+	c.Anonymize()
+	if f.link == "" {
+		c.Identify(operation.Person, f.user, f.handle)
+		return
+	}
+	c.Identify(operation.AI, f.user, f.handle)
+	c.Actor.TokenID, c.Actor.Conn = f.token, f.conn
+	c.Actor.Client = cmp.Or(f.client, "An AI") + " (upload link)"
 }
 
 // announced is a file that is about to come.
@@ -177,8 +192,13 @@ func (s *Service) begin(ctx context.Context, c *operation.Call, to room.Access, 
 	case file.size > MaxFile:
 		return Started{}, errFileTooLarge
 	}
+	if from.link != "" {
+		if err := checkLink(ctx, c.Tx, to.ID, from.link, file.size); err != nil {
+			return Started{}, err
+		}
+	}
 	if err := s.makePlace(ctx, c, to.ID, from.user, file.size); err != nil {
-		return Started{}, err
+		return Started{}, noRoom(from.link, err)
 	}
 
 	// The file is there before its row. The parts open it, and never make
@@ -228,9 +248,8 @@ type upload struct {
 	hash     []byte
 	room     int64
 	roomName string
-	user     int64
-	handle   string
-	name     string // which its file takes if it is free, or that of the file that it replaces
+	sender
+	name     string // which its file takes if it is free, or that of the file that it replaces; then the one that it took
 	replaces int64  // the file whose place it takes, which is there: without it, the upload is not
 	file     int64  // what it became, once it ended
 	content  int64  // zero once it ended
@@ -246,16 +265,33 @@ func (u upload) ended() bool {
 	return u.content == 0
 }
 
+// unchanged refuses an upload that ended to whoever sent it through a link,
+// once someone of the Room renamed the file that it became, or put another
+// in its place: they learn neither.
+func (u upload) unchanged(ctx context.Context, tx *sql.Tx) error {
+	if u.link == "" {
+		return nil
+	}
+	var same bool
+	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM library_files WHERE id = ? AND name = ? AND link = ?)", u.file, u.name, u.link).Scan(&same)
+	if err == nil && !same {
+		err = errUploadEnded
+	}
+	return err
+}
+
 // find returns the upload whose secret is secret, or errUploadEnded.
 func find(ctx context.Context, q account.RowQuerier, secret string) (upload, error) {
 	u := upload{hash: credential.Hash(secret)}
 	err := q.QueryRowContext(ctx, `
 		SELECT u.room_id, r.name, u.user_id, p.handle, coalesce(o.name, u.name), coalesce(u.replaces, 0),
 			coalesce(u.file_id, 0), coalesce(u.content_id, 0), coalesce(c.uid, ''), coalesce(c.size, 0),
-			coalesce(c.type, ''), u.originals
+			coalesce(c.type, ''), u.originals, coalesce(u.token_id, 0), coalesce(u.connection_id, 0), u.client, u.link
 		FROM library_uploads u JOIN rooms r ON r.id = u.room_id JOIN users p ON p.id = u.user_id
 		LEFT JOIN library_files o ON o.id = u.replaces LEFT JOIN library_contents c ON c.id = u.content_id
-		WHERE u.hash = ?`, u.hash).Scan(&u.room, &u.roomName, &u.user, &u.handle, &u.name, &u.replaces, &u.file, &u.content, &u.uid, &u.size, &u.named, &u.originals)
+		WHERE u.hash = ?`, u.hash).
+		Scan(&u.room, &u.roomName, &u.user, &u.handle, &u.name, &u.replaces, &u.file, &u.content, &u.uid, &u.size, &u.named, &u.originals,
+			&u.token, &u.conn, &u.client, &u.link)
 	if errors.Is(err, sql.ErrNoRows) {
 		return upload{}, errUploadEnded
 	}
@@ -263,15 +299,13 @@ func find(ctx context.Context, q account.RowQuerier, secret string) (upload, err
 }
 
 // identify finds the upload whose secret the call gives, and has the call
-// act for its person: the Logbook names them, and not the address of
-// whoever holds the secret.
+// act for its sender.
 func identify(ctx context.Context, c *operation.Call, q account.RowQuerier, secret string) (upload, error) {
 	u, err := find(ctx, q, secret)
 	if err != nil {
 		return upload{}, err
 	}
-	c.Identify(operation.Person, u.user, u.handle)
-	c.Anonymize()
+	u.actsIn(c)
 	c.InRoom(u.room)
 	c.Log(u.roomName+"/"+u.name, "")
 	return u, nil
@@ -279,8 +313,17 @@ func identify(ctx context.Context, c *operation.Call, q account.RowQuerier, secr
 
 // check refuses an upload whose person may not fill the library of its Room
 // any more: who was disabled, or left the Room, adds nothing to it, neither
-// a file nor one more byte.
+// a file nor one more byte. Nor does an upload through a link whose AI could
+// not do it any more.
 func (u upload) check(ctx context.Context, tx *sql.Tx) error {
+	if u.link != "" {
+		l := Link{User: u.user, Kind: LinkOfConnection, AI: u.conn, Room: u.room}
+		if u.token != 0 {
+			l.Kind, l.AI = LinkOfToken, u.token
+		}
+		_, err := l.holds(ctx, tx)
+		return err
+	}
 	if _, err := account.Check(ctx, tx, u.user); err != nil {
 		return err
 	}
@@ -408,7 +451,7 @@ func (s *Service) receive(ctx context.Context, db *store.DB, upload string, offs
 	if received > u.size {
 		return received, false, larger(u.size)
 	}
-	received, err = s.fill(f, received, u.size, body, stillUnderWay(ctx, db, upload))
+	received, err = s.fill(f, received, u.size, body, u.link, stillUnderWay(ctx, db, upload))
 	if received > offset {
 		// A disk that fails matters more than what stopped the part, and is
 		// not told to the sender along with it.
@@ -452,7 +495,7 @@ func (s *Service) ReceiveThumbnail(ctx context.Context, db *store.DB, upload str
 	if err != nil {
 		return err
 	}
-	_, err = s.fill(f, 0, maxThumbnail, body, stillUnderWay(ctx, db, upload))
+	_, err = s.fill(f, 0, maxThumbnail, body, u.link, stillUnderWay(ctx, db, upload))
 	if err == nil {
 		var more bool
 		if more, err = goesOn(body); more {
@@ -469,8 +512,9 @@ func (s *Service) ReceiveThumbnail(ctx context.Context, db *store.DB, upload str
 // until body ends, and returns how many bytes f holds then. It asks still
 // whether to go on, every PartSize bytes at most and once Recheck has passed,
 // for a slow body may last for days, and at the end whether what it wrote
-// still serves. It keeps no more than its buffer in memory.
-func (s *Service) fill(f *os.File, at, size int64, body io.Reader, still func() error) (int64, error) {
+// still serves. It keeps no more than its buffer in memory. link is that of
+// the upload, if any.
+func (s *Service) fill(f *os.File, at, size int64, body io.Reader, link string, still func() error) (int64, error) {
 	buf := make([]byte, 64<<10)
 	asked, last := at, time.Now()
 	for at < size {
@@ -483,7 +527,7 @@ func (s *Service) fill(f *os.File, at, size int64, body io.Reader, still func() 
 				asked, last = at, time.Now()
 			}
 			if err := spend(s.dir, int64(n)); err != nil {
-				return at, err
+				return at, noRoom(link, err)
 			}
 			// At its offset, and not at the end of the file: whoever else
 			// would write there writes the same bytes at the same place.
@@ -617,6 +661,9 @@ func (s *Service) finish(ctx context.Context, c *operation.Call, in FinishInput)
 		return Added{}, err
 	}
 	if u.ended() {
+		if err := u.unchanged(ctx, c.Tx); err != nil {
+			return Added{}, err
+		}
 		f, err := describe(ctx, c.Tx, u.file)
 		if err != nil {
 			return Added{}, err
@@ -634,7 +681,9 @@ func (s *Service) finish(ctx context.Context, c *operation.Call, in FinishInput)
 	if err != nil {
 		return Added{}, err
 	}
-	if _, err := c.Tx.ExecContext(ctx, "UPDATE library_uploads SET content_id = NULL, file_id = ? WHERE hash = ?", id, u.hash); err != nil {
+	if _, err := c.Tx.ExecContext(ctx, `
+		UPDATE library_uploads SET content_id = NULL, file_id = f.id, name = f.name FROM library_files f
+		WHERE f.id = ? AND library_uploads.hash = ?`, id, u.hash); err != nil {
 		return Added{}, err
 	}
 	width, height, duration := int64(x.Width), int64(x.Height), int64(0)
@@ -664,7 +713,7 @@ func (s *Service) finish(ctx context.Context, c *operation.Call, in FinishInput)
 	}
 	// The limits may be lower than when the upload began.
 	if err := settings.CheckFileAdded(ctx, c, u.room, f.Size); err != nil {
-		return Added{}, err
+		return Added{}, noRoom(u.link, err)
 	}
 	return s.added(ctx, c, u, f)
 }
@@ -732,10 +781,40 @@ func (s *Service) prepareCancel(ctx context.Context, c *operation.Call, in Cance
 }
 
 func (s *Service) cancel(ctx context.Context, c *operation.Call, in CancelInput) (Canceled, error) {
-	u, err := identify(ctx, c, c.Tx, in.Upload)
+	return s.drop(ctx, c, in.Upload, "")
+}
+
+// GiveUp cancels an upload whose bytes stopped for the reason that why gives,
+// and has the Logbook keep it. The bytes come outside of the registry: the
+// Logbook would only say that the file was canceled, and never that its link
+// had ended or that the disk was full. The cancel_upload that is registered
+// takes no reason: whoever holds an upload would write there what they want.
+func (s *Service) GiveUp(ctx context.Context, r *operation.Registry, actor operation.Actor, upload string, why error) error {
+	_, err := operation.Do(ctx, r, &operation.Op[string, Canceled]{
+		Name:       "cancel_upload",
+		PeopleOnly: true,
+		Visitors:   true,
+		Secret:     "the upload",
+		// It names the upload before the registry refuses the call of a Cahut
+		// that was suspended meanwhile, which would leave no entry.
+		Prepare: func(ctx context.Context, c *operation.Call, upload string) error {
+			return s.prepareCancel(ctx, c, CancelInput{Upload: upload})
+		},
+		Run: func(ctx context.Context, c *operation.Call, upload string) (Canceled, error) {
+			return s.drop(ctx, c, upload, operation.Logged(why))
+		},
+	}, actor, upload)
+	return err
+}
+
+// drop deletes an upload that has not ended, with what it sent. why is what
+// the Logbook says of it, if anything.
+func (s *Service) drop(ctx context.Context, c *operation.Call, secret, why string) (Canceled, error) {
+	u, err := identify(ctx, c, c.Tx, secret)
 	if err != nil {
 		return Canceled{}, err
 	}
+	c.Log(u.roomName+"/"+u.name, why)
 	if u.ended() {
 		return Canceled{}, errUploadEnded
 	}

@@ -29,10 +29,15 @@ func TestCleanName(t *testing.T) {
 		"soft\u00ADware.pdf":       "software.pdf",
 		"a\U000E0068\U000E0069.md": "a.md",
 		"two\u2028lines.txt":       "two lines.txt",
-		"team\u3164.jpg":           "team.jpg", // a letter that shows nothing
-		"\u200B.env":               "env",
-		"\u200D.env":               "env",
-		"\u200D":                   "file",
+		// Every space is the one that people and AIs type. macOS writes
+		// another before the AM and PM of its screenshots.
+		"at 6.04.12\u202FPM.png":                 "at 6.04.12 PM.png",
+		"\u3000a\u00A0b\u2009c\u2003d\u3000.txt": "a b c d .txt",
+		"\u00A0":                                 "file",
+		"team\u3164.jpg":                         "team.jpg", // a letter that shows nothing
+		"\u200B.env":                             "env",
+		"\u200D.env":                             "env",
+		"\u200D":                                 "file",
 		// Emoji and Persian need the characters that join, or do not.
 		"👩\u200D🚀.png":      "👩\u200D🚀.png",
 		"می\u200Cخواهم.pdf": "می\u200Cخواهم.pdf",

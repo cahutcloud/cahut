@@ -148,6 +148,9 @@ func toolsPage(s sample) (page, error) {
 		"Every call goes through the registry of operations, which checks it, runs it and writes it to the Logbook, " +
 		"reads included. Arguments with unknown fields are refused.")
 	m.block("A tool returns its result as structured content, and as the same JSON in a text block. " +
+		"An answer with pictures, that of " + code("list_files") + " with " + code("show") + ", has no structured content, " +
+		"for some clients would give it to their AI in place of the pictures: its JSON comes in the first text block, " +
+		"then each picture in an image block, after a text block that names it. " +
 		"When a call fails because of its arguments, the error says what to change. Any other error reads " +
 		"only as an internal error: the administrator of the Cahut finds the details in its Logbook.")
 

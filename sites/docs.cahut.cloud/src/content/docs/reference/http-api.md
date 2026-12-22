@@ -39,13 +39,20 @@ A session ends 7 days after its last use, and 30 days after it opened in any cas
 
 The files of the library of a Room come in parts. `start_upload` takes the name and the size of a file, with a session, and returns the secret of an upload. Whoever holds the secret sends the bytes in order, without a session, then calls `finish_upload`, which puts the file in the library, or `cancel_upload`.
 
+An AI that may write gets an upload link from `list_files`, for 60 minutes. Whoever holds it sends up to 200 files and 2 GB to its Room, without a session: `start_link_upload` starts each as `start_upload` does, and the rest is the same. An AI with a shell sends a whole file in one request, which answers in plain text.
+
+```bash
+curl -T team.jpg https://cahut.example.com/-/upload/<link>/
+```
+
 | Route | What it does |
 | --- | --- |
 | `PUT /-/upload-part/<upload>?offset=<n>` | Adds the body of the request to the file, from the byte `n`, which is how many the Cahut received |
 | `GET /-/upload-part/<upload>` | Says how many bytes the Cahut received, to go on after a cut |
 | `PUT /-/upload-part/<upload>/thumbnail` | Gives the first image of a video, a JPEG of 512 KiB at most |
+| `PUT /-/upload/<link>/<name>` | Sends a whole file through an upload link. A file that stops before its end leaves nothing |
 
-Each answers `{"received": 3145728}`, with `error` and `code` when it fails. A part has the size that suits its sender, 8 MiB as `start_upload` advises, and as long as it takes: the server cuts it once no byte came for 60 seconds, and keeps what arrived. It answers 409 Conflict to a part that starts elsewhere than where the upload stands, or that comes during another one, and 503 Service Unavailable when it stops: go on from `received`. An upload left unfinished is erased after 24 hours.
+The first three answer `{"received": 3145728}`, with `error` and `code` when they fail. A part has the size that suits its sender, 8 MiB as `start_upload` advises, and as long as it takes: the server cuts it once no byte came for 60 seconds, and keeps what arrived. It answers 409 Conflict to a part that starts elsewhere than where the upload stands, or that comes during another one, and 503 Service Unavailable when it stops: go on from `received`. An upload left unfinished is erased after 24 hours.
 
 ## Errors
 
@@ -166,6 +173,9 @@ A refusal that people meet in the console gives its code too, which never change
 | `too_many_share_links_today` | `made`, `handle`, `limit` | {made} share links were made for {handle} in the last 24 hours, and {limit} is the most: make the rest later |
 | `too_many_sign_ins_at_once` |  | Too many sign-ins at once: try again in a few seconds |
 | `upload_ended` |  | This upload is unknown, or it ended: start it again |
+| `upload_link_ended` |  | This upload link is unknown, or it no longer works: ask for a new one, which list_files gives an AI with upload_link |
+| `upload_link_full` |  | This file goes beyond what an upload link takes, 200 files and 2 GB in all, those on their way included: ask for a new one, which list_files gives an AI with upload_link |
+| `upload_link_no_room` |  | There is no room left for this file where the link sends it: the members of the Room can make some, from the console of the Cahut |
 | `window_author_only` | `room`, `window`, `author` | Only the author of {room}/{window}, {author}, keeps it for themself |
 | `window_name_invalid` | `name` | Name {name}: use 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or a digit |
 | `window_name_taken` | `name`, `room` | Name {name} is taken in the Room {room}, by a Window or one in its trash: choose another |
@@ -208,6 +218,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `POST /console/api/deny_knock` | Any person | yes |
 | `POST /console/api/describe_authorization` | Any person | yes |
 | `POST /console/api/describe_sign_in` | Anyone, to sign in | no |
+| `POST /console/api/describe_upload_link` | Whoever holds the upload link | no |
 | `POST /console/api/disable_user` | Administrators of the Cahut | yes |
 | `POST /console/api/disconnect_ai` | Any person | yes |
 | `POST /console/api/dismiss_report` | Administrators of the Cahut | yes |
@@ -274,6 +285,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `POST /console/api/sign_in` | Anyone, to sign in | no |
 | `POST /console/api/sign_in_to_windows` | Any person | yes |
 | `POST /console/api/sign_out` | Any person | yes |
+| `POST /console/api/start_link_upload` | Whoever holds the upload link | no |
 | `POST /console/api/start_upload` | Any person | yes |
 | `POST /console/api/trash_window` | Any person | yes |
 | `POST /console/api/update_room` | Any person | yes |

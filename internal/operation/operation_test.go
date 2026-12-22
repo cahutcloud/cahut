@@ -240,28 +240,28 @@ func TestOnFailureRunsBeforeAnotherCallBegins(t *testing.T) {
 	}
 }
 
-// TestPerFileRefusalsNameNobody checks that a call for each file leaves
+// TestRefusalsOfSecretsNameNobody checks that a call with a secret leaves
 // nothing in the Logbook until it has named a person: whoever makes up
 // secrets has no name, and would fill it.
-func TestPerFileRefusalsNameNobody(t *testing.T) {
+func TestRefusalsOfSecretsNameNobody(t *testing.T) {
 	for _, tt := range []struct {
-		name            string
-		perFile, naming bool
-		want            int
+		name, secret string
+		naming       bool
+		want         int
 	}{
-		{"a sign-in", false, false, 1},
-		{"a file of nobody", true, false, 0},
-		{"a file of someone", true, true, 1},
+		{"a sign-in", "", false, 1},
+		{"a file of nobody", "the upload", false, 0},
+		{"a file of someone", "the upload", true, 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r, db := testRegistry(t)
-			Register(r, &Op[struct{}, int]{Name: "send", Visitors: true, PerFile: tt.perFile, Run: func(_ context.Context, c *Call, _ struct{}) (int, error) {
+			Register(r, &Op[struct{}, int]{Name: "send", Visitors: true, Secret: tt.secret, Run: func(_ context.Context, c *Call, _ struct{}) (int, error) {
 				if tt.naming {
 					c.Identify(Person, 1, "olivier")
 				}
 				return 0, NotFoundf("no such secret")
 			}})
-			if info, ok := r.Lookup("send"); !ok || info.PerFile != tt.perFile {
+			if info, ok := r.Lookup("send"); !ok || info.Secret != tt.secret {
 				t.Errorf("Lookup = %+v, %v", info, ok)
 			}
 			visitor := Actor{Kind: Visitor, Via: "api", Address: "192.0.2.7"}

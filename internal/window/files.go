@@ -154,7 +154,8 @@ func decodeFiles(files []File, from sources) ([]decoded, int64, []string, error)
 			case "base64":
 				var err error
 				if data, err = base64.StdEncoding.DecodeString(f.Content); err != nil {
-					return nil, 0, nil, operation.Invalidf("file %q: content is not valid base64", f.Path)
+					return nil, 0, nil, operation.Invalidf("file %q: content is not valid base64; never write an image in base64: "+
+						"list_files with upload_link gives a link to send it", f.Path)
 				}
 			default:
 				return nil, 0, nil, operation.Invalidf("file %q: encoding %q, use utf-8 or base64", f.Path, f.Encoding)

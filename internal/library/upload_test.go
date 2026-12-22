@@ -466,7 +466,7 @@ func TestFinishLooksAgainInItsTransaction(t *testing.T) {
 			added, err := operation.Do(context.Background(), f.r, &operation.Op[FinishInput, Added]{
 				Name:     "finish_upload",
 				Visitors: true,
-				PerFile:  true,
+				Secret:   "the upload",
 				Prepare:  f.s.prepareFinish,
 				Run: func(ctx context.Context, c *operation.Call, in FinishInput) (Added, error) {
 					if _, err := c.Tx.ExecContext(ctx, tt.leave, f.camille.UserID); err != nil {

@@ -288,7 +288,7 @@ func TestFinishSaysWhatItDidNotSearch(t *testing.T) {
 // the Cahut has no place for the file.
 func (f *fixture) refusing(upload string) error {
 	_, err := operation.Do(context.Background(), f.r, &operation.Op[FinishInput, Added]{
-		Name: "finish_upload", Visitors: true, PerFile: true, Prepare: f.s.prepareFinish,
+		Name: "finish_upload", Visitors: true, Secret: "the upload", Prepare: f.s.prepareFinish,
 		Run: func(ctx context.Context, c *operation.Call, in FinishInput) (Added, error) {
 			if _, err := f.s.finish(ctx, c, in); err != nil {
 				return Added{}, err
@@ -386,7 +386,7 @@ func cutAfterTheOther(t *testing.T, leaves bool) {
 	first, second := make(chan Added, 1), make(chan Added, 1)
 	go func() {
 		added, err := operation.Do(context.Background(), f.r, &operation.Op[FinishInput, Added]{
-			Name: "finish_upload", Visitors: true, PerFile: true, Prepare: f.s.prepareFinish,
+			Name: "finish_upload", Visitors: true, Secret: "the upload", Prepare: f.s.prepareFinish,
 			Run: func(ctx context.Context, c *operation.Call, in FinishInput) (Added, error) {
 				close(examined)
 				<-goOn

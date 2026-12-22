@@ -406,3 +406,21 @@ func (s *Server) AccessOwner(ctx context.Context, token string) (account.Owner, 
 	}
 	return o, expiresAt, nil
 }
+
+// MayWrite returns the name of the client of a connection while its AI may
+// add files to a Room, for an upload link that this AI asked for: the
+// connection has not ended, may write and reaches the Room, and its person
+// is not disabled. It returns account.ErrInvalidToken otherwise. That the
+// person is in the Room is not looked at, nor that the connection was used
+// lately: a link outlives the last token of its AI by an hour at most.
+func MayWrite(ctx context.Context, q account.RowQuerier, connection, room int64) (client string, err error) {
+	err = q.QueryRowContext(ctx, `
+		SELECT c.client_name FROM connections c JOIN users u ON u.id = c.user_id
+		WHERE c.id = ? AND c.ended_at IS NULL AND c.scope = ? AND u.disabled_at IS NULL
+			AND (c.all_rooms OR EXISTS (SELECT 1 FROM connection_rooms r WHERE r.connection_id = c.id AND r.room_id = ?))`,
+		connection, Write, room).Scan(&client)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", account.ErrInvalidToken
+	}
+	return client, err
+}

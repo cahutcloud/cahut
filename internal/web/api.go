@@ -166,7 +166,7 @@ func (s *Server) callAPI(w http.ResponseWriter, r *http.Request, reg *operation.
 		// the limits by handle that the operation applies. What is called
 		// for each file counts with the parts of the files.
 		calls := s.visitors
-		if info.PerFile {
+		if info.Secret != "" {
 			calls = s.uploads
 		}
 		if !calls.allow(clientKey(r)) {

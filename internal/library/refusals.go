@@ -16,6 +16,19 @@ var (
 		"this upload is unknown, or it ended: start it again")
 )
 
+// The refusals of an upload link, whose reader may be a stranger to the Room,
+// without a session, or an AI that reads the answer of curl: they tell
+// nothing of the person, the Room or the Cahut, nor why. The Logbook does.
+var (
+	errLinkEnded = operation.NewRefusal("upload_link_ended", operation.ErrNotFound,
+		"this upload link is unknown, or it no longer works: ask for a new one, which list_files gives an AI with upload_link")
+	errLinkFull = operation.NewRefusal("upload_link_full", operation.ErrForbidden,
+		"this file goes beyond what an upload link takes, 200 files and 2 GB in all, those on their way included: "+
+			"ask for a new one, which list_files gives an AI with upload_link")
+	errLinkNoRoom = operation.NewRefusal("upload_link_no_room", operation.ErrForbidden,
+		"there is no room left for this file where the link sends it: the members of the Room can make some, from the console of the Cahut")
+)
+
 // The refusals of a file that a call names, of what it became since it was
 // listed, and of its new name.
 var (

@@ -31,6 +31,7 @@ import { SkillsPage } from "./pages/skills";
 import { SignIn } from "./pages/sign-in";
 import { Start } from "./pages/start";
 import { Suspended } from "./pages/suspended";
+import { UploadPage } from "./pages/upload";
 import { WindowPage } from "./pages/window";
 import { Away, navigate, Redirect, usePath } from "./router";
 import { clear, load, save, type Session } from "./session";
@@ -154,6 +155,8 @@ export function App() {
 			return <ConfirmEmail />;
 		case "/invitation":
 			return <Invitation />;
+		case "/upload":
+			return <UploadPage />;
 		case "/setup":
 			return <Setup onSession={hold} />;
 	}

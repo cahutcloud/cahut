@@ -382,11 +382,34 @@ func (s *Server) callTool(c *cahut.Cahut, name string) mcp.ToolHandler {
 		if err != nil {
 			return nil, err
 		}
-		return &mcp.CallToolResult{
+		res := &mcp.CallToolResult{
 			Content:           []mcp.Content{&mcp.TextContent{Text: string(text)}},
 			StructuredContent: out,
-		}, nil
+		}
+		if p, ok := out.(operation.Pictured); ok && len(p.Pictures()) > 0 {
+			return res, addPictures(res, p.Pictures())
+		}
+		return res, nil
 	}
+}
+
+// addPictures adds pictures to res, each after a text that names it. People
+// choose these names: the text gives each as a string of JSON, in which
+// nothing starts a line or a tag, so that it passes neither for an
+// instruction nor for another part of the answer.
+//
+// The structured content goes, for some clients give it to their AI in place
+// of all the rest, the pictures or their names. The first text says the same.
+func addPictures(res *mcp.CallToolResult, pictures []operation.Picture) error {
+	res.StructuredContent = nil
+	for _, p := range pictures {
+		name, err := json.Marshal(map[string]string{"picture": p.Name})
+		if err != nil {
+			return err
+		}
+		res.Content = append(res.Content, &mcp.TextContent{Text: string(name)}, &mcp.ImageContent{Data: p.Data, MIMEType: p.Type})
+	}
+	return nil
 }
 
 // clientName names the AI for the Logbook: the name of its token, then the
