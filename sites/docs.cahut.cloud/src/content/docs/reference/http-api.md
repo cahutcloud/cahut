@@ -173,6 +173,8 @@ A refusal that people meet in the console gives its code too, which never change
 | `too_many_share_links_today` | `made`, `handle`, `limit` | {made} share links were made for {handle} in the last 24 hours, and {limit} is the most: make the rest later |
 | `too_many_sign_ins_at_once` |  | Too many sign-ins at once: try again in a few seconds |
 | `upload_ended` |  | This upload is unknown, or it ended: start it again |
+| `upload_incomplete` | `received`, `size` | {received} of {size} bytes received: send the rest, then finish again |
+| `upload_larger_than_announced` | `size` | The file is larger than the {size} bytes announced: cancel this upload, then start again with its size |
 | `upload_link_ended` |  | This upload link is unknown, or it no longer works: ask for a new one, which list_files gives an AI with upload_link |
 | `upload_link_full` |  | This file goes beyond what an upload link takes, 200 files and 2 GB in all, those on their way included: ask for a new one, which list_files gives an AI with upload_link |
 | `upload_link_no_room` |  | There is no room left for this file where the link sends it: the members of the Room can make some, from the console of the Cahut |

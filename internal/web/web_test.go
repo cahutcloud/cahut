@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -709,7 +710,7 @@ func testShutdownWithAnOpenStream(t *testing.T, protocol string) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	done := make(chan error, 1)
-	go func() { done <- serve(ctx, srv, func() error { return srv.Serve(ln) }) }()
+	go func() { done <- f.web.serve(ctx, srv, func() error { return srv.Serve(ln) }) }()
 
 	// A client that follows the list of tools listens to its changes.
 	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1.0"}, &mcp.ClientOptions{
@@ -743,6 +744,88 @@ func testShutdownWithAnOpenStream(t *testing.T, protocol string) {
 	// first. The deadline of serve, 10 seconds, covers that wait.
 	if err := <-done; err != nil {
 		t.Errorf("shutdown: %v", err)
+	}
+}
+
+// TestShutdownWithAStalledReader stops the server while a reader leaves a
+// video where it is, and while a call runs. The call has its time to end; the
+// reader then loses their connection, and the stop that was asked for is no
+// failure.
+func TestShutdownWithAStalledReader(t *testing.T) {
+	for _, proto := range []string{"HTTP/1.1", "HTTP/2.0"} {
+		t.Run(proto, func(t *testing.T) { testShutdownWithAStalledReader(t, proto) })
+	}
+}
+
+func testShutdownWithAStalledReader(t *testing.T, proto string) {
+	f := setup(t)
+	f.web.grace = 500 * time.Millisecond
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	calling, cut := make(chan struct{}), make(chan struct{})
+	srv := f.web.httpServer(ln.Addr().String(), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/call" {
+			close(calling)
+			<-ctx.Done()
+			time.Sleep(200 * time.Millisecond)
+			_, _ = io.WriteString(w, "done")
+			return
+		}
+		defer close(cut)
+		for { // a video longer than what the connection holds
+			if _, err := w.Write(make([]byte, 64<<10)); err != nil {
+				return
+			}
+		}
+	}))
+	url, transport, listen := listening(t, srv, ln, proto == "HTTP/2.0")
+	client := &http.Client{Transport: transport}
+	defer client.CloseIdleConnections()
+	done := make(chan error, 1)
+	go func() { done <- f.web.serve(ctx, srv, listen) }()
+
+	video, err := client.Get(url + "/video") //nolint:noctx // the server ends it
+	if err != nil || video.Proto != proto {
+		t.Fatalf("the video = %+v, %v, want it over %s", video, err, proto)
+	}
+	defer video.Body.Close()
+	answer := make(chan string, 1)
+	go func() {
+		resp, err := client.Get(url + "/call") //nolint:noctx // the server ends it
+		if err != nil {
+			answer <- err.Error()
+			return
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		answer <- fmt.Sprintf("%s, %v", body, err)
+	}()
+	<-calling
+
+	begun := time.Now()
+	stop()
+	select {
+	case err := <-done:
+		if took := time.Since(begun); err != nil || took < f.web.grace || took > f.web.grace+3*time.Second {
+			t.Errorf("the server stopped after %v: %v, want its time and no error", took, err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the server waits for its reader")
+	}
+	if got := <-answer; got != "done, <nil>" {
+		t.Errorf("the call on its way = %s", got)
+	}
+	select {
+	case <-cut:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the server still writes the video")
+	}
+	if n, err := io.Copy(io.Discard, video.Body); err == nil {
+		t.Errorf("the video ends after %d bytes as if it were whole", n)
 	}
 }
 

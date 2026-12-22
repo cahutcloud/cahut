@@ -153,6 +153,9 @@ type Server struct {
 	// patience is how long a part of a file may stay silent: UploadPatience,
 	// which tests shorten.
 	patience time.Duration
+	// grace is how long the requests in progress have to end once the server
+	// stops: 10 seconds, which tests shorten.
+	grace time.Duration
 
 	// cards are the cards of Windows drawn last, for the previews of their
 	// links.
@@ -180,7 +183,7 @@ type site struct {
 
 // New returns a web server for the Cahuts of srv.
 func New(srv *server.Server, cfg Config, log *slog.Logger) *Server {
-	s := &Server{srv: srv, cfg: cfg, log: log, sites: map[string]*site{}, cards: card.NewCache(64)}
+	s := &Server{srv: srv, cfg: cfg, log: log, sites: map[string]*site{}, cards: card.NewCache(64), grace: 10 * time.Second}
 	// The operations of the server read the Cahuts that this server holds
 	// open, rather than open them again.
 	srv.Opened = func(ctx context.Context, domain string) (*cahut.Cahut, error) {
@@ -575,7 +578,7 @@ func (s *Server) Run(ctx context.Context) error {
 			return err
 		}
 		srv := s.httpServer(addr, s.AdminHandler())
-		admin = append(admin, func(ctx context.Context) error { return serve(ctx, srv, srv.ListenAndServe) })
+		admin = append(admin, func(ctx context.Context) error { return s.serve(ctx, srv, srv.ListenAndServe) })
 		s.log.Info("serving the admin API to the machine itself", "address", "http://"+addr+"/api/")
 	}
 	domains, err := s.srv.Domains(ctx)
@@ -591,7 +594,7 @@ func (s *Server) Run(ctx context.Context) error {
 		srv := s.httpServer(s.cfg.DevAddr, s.localHealth(s))
 		s.log.Info("serving over HTTP for development", "address", "http://"+s.cfg.DevAddr+"/",
 			"console", "http://"+s.cfg.DevAddr+ConsolePath, "cahuts", domains)
-		return serveAll(ctx, append(admin, func(ctx context.Context) error { return serve(ctx, srv, srv.ListenAndServe) })...)
+		return serveAll(ctx, append(admin, func(ctx context.Context) error { return s.serve(ctx, srv, srv.ListenAndServe) })...)
 	}
 
 	c, err := s.certificates(ctx, domains)
@@ -614,10 +617,10 @@ func (s *Server) Run(ctx context.Context) error {
 	s.log.Info("serving over HTTPS", "cahuts", domains, "console", ConsolePath)
 	return serveAll(ctx, append(admin,
 		func(ctx context.Context) error {
-			return serve(ctx, plain, func() error { return plain.Serve(insecure) })
+			return s.serve(ctx, plain, func() error { return plain.Serve(insecure) })
 		},
 		func(ctx context.Context) error {
-			return serve(ctx, https, func() error { return https.ServeTLS(secure, "", "") })
+			return s.serve(ctx, https, func() error { return https.ServeTLS(secure, "", "") })
 		})...)
 }
 
@@ -771,17 +774,27 @@ func (s *Server) httpServer(addr string, h http.Handler) *http.Server {
 	return srv
 }
 
-// serve runs listen until ctx is done, then shuts srv down.
-func serve(ctx context.Context, srv *http.Server, listen func() error) error {
+// serve runs listen until ctx is done, then shuts srv down. The requests in
+// progress have the grace of the server to end. Whoever is left then reads a
+// video that they paused, or lost their network during a download, and would
+// hold the server for hours: they lose their connection. The stop was asked
+// for, and is no failure.
+func (s *Server) serve(ctx context.Context, srv *http.Server, listen func() error) error {
 	errc := make(chan error, 1)
 	go func() { errc <- listen() }()
 	select {
 	case err := <-errc:
 		return fmt.Errorf("serve %s: %w", srv.Addr, err)
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutdown, cancel := context.WithTimeout(context.Background(), s.grace)
 		defer cancel()
-		return srv.Shutdown(shutdown)
+		err := srv.Shutdown(shutdown)
+		if errors.Is(err, context.DeadlineExceeded) {
+			s.log.Info("closing the connections that are left", "address", srv.Addr, "after", s.grace)
+			_ = srv.Close() // the listeners are closed already
+			return nil
+		}
+		return err
 	}
 }
 

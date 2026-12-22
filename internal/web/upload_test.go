@@ -128,7 +128,8 @@ func TestUploadOverHTTP(t *testing.T) {
 			t.Errorf("a part at %q = %d %s, want 400", offset, r.status, r.raw)
 		}
 	}
-	if r := finishUpload(t, f, upload); r.status != http.StatusBadRequest || !strings.Contains(r.raw, "3145728 of 4194304 bytes received") {
+	if r := finishUpload(t, f, upload); r.status != http.StatusBadRequest || r.body["code"] != "upload_incomplete" ||
+		!strings.Contains(r.raw, "3145728 of 4194304 bytes received") || !strings.Contains(r.raw, `"values":{"received":3145728,"size":4194304}`) {
 		t.Errorf("finish_upload too early = %d %s", r.status, r.raw)
 	}
 	r := sendPart(t, f, upload, 3*mib, photo[3*mib:])
@@ -345,6 +346,23 @@ func TestUploadOutlivesTheReadTimeout(t *testing.T) {
 	}
 }
 
+// listening returns the address of srv on ln, a client that reaches it, and
+// what has it listen: in the clear over HTTP/1.1, or with TLS over HTTP/2.
+func listening(t *testing.T, srv *http.Server, ln net.Listener, http2 bool) (url string, client http.RoundTripper, listen func() error) {
+	t.Helper()
+	if !http2 {
+		return "http://" + ln.Addr().String(), &http.Transport{}, func() error { return srv.Serve(ln) }
+	}
+	// The certificate of another server for tests, and a client that trusts
+	// it.
+	ts := httptest.NewUnstartedServer(nil)
+	ts.EnableHTTP2 = true
+	ts.StartTLS()
+	t.Cleanup(ts.Close)
+	srv.TLSConfig = &tls.Config{Certificates: ts.TLS.Certificates, MinVersion: tls.VersionTLS12}
+	return "https://" + ln.Addr().String(), ts.Client().Transport, func() error { return srv.ServeTLS(ln, "", "") }
+}
+
 // TestShutdownDuringAPart stops the server while a part arrives: it stops at
 // once and cleanly, as an update asks, and the upload goes on afterwards.
 func TestShutdownDuringAPart(t *testing.T) {
@@ -366,20 +384,8 @@ func testShutdownDuringAPart(t *testing.T, http2 bool) {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	done := make(chan error, 1)
-	url, transport := "http://"+ln.Addr().String(), http.RoundTripper(&http.Transport{})
-	listen := func() error { return srv.Serve(ln) }
-	if http2 {
-		// The certificate of another server for tests, and a client that
-		// trusts it.
-		ts := httptest.NewUnstartedServer(nil)
-		ts.EnableHTTP2 = true
-		ts.StartTLS()
-		defer ts.Close()
-		srv.TLSConfig = &tls.Config{Certificates: ts.TLS.Certificates, MinVersion: tls.VersionTLS12}
-		url, transport = "https://"+ln.Addr().String(), ts.Client().Transport
-		listen = func() error { return srv.ServeTLS(ln, "", "") }
-	}
-	go func() { done <- serve(ctx, srv, listen) }()
+	url, transport, listen := listening(t, srv, ln, http2)
+	go func() { done <- f.web.serve(ctx, srv, listen) }()
 
 	client := &http.Client{Transport: rewrite{host: "localhost", next: transport}}
 	defer client.CloseIdleConnections()
