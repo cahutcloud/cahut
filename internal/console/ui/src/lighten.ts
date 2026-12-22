@@ -216,6 +216,7 @@ let looks: Promise<unknown> = Promise.resolve();
 export class FirstLook {
 	private readonly file: File;
 	private taken?: Promise<Frame>;
+	private known: Frame = {};
 	constructor(file: File) {
 		this.file = file;
 	}
@@ -228,9 +229,11 @@ export class FirstLook {
 	/** Takes it now, whatever the line, unless it is there or on its way. */
 	take(): Promise<Frame> {
 		this.taken ??= firstFrame(this.file).then((frame) => {
+			// Another reading adds to what this one gave, and takes nothing away.
+			this.known = { ...this.known, ...frame };
 			// No image came of it in a page that nobody saw: another time may do.
-			if (!frame.jpeg && document.visibilityState === "hidden") this.taken = undefined;
-			return frame;
+			if (!this.known.jpeg && document.visibilityState === "hidden") this.taken = undefined;
+			return this.known;
 		});
 		return this.taken;
 	}

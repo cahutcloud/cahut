@@ -18,7 +18,8 @@ import { isGoing, type Target, useUploads } from "../upload";
 type Children = ComponentChildren;
 
 // An AI chooses its name, and people that of a Room: each stands apart in the
-// sentences of Cahut, and turns none of them around.
+// sentences of Cahut, and turns none of them around. That of an AI has a weight
+// of its own too, for it may hold what looks like the end of its quotation.
 const t = words({
 	en: {
 		noLink: "This address has no link. Open the whole link that your AI gave you.",
@@ -29,7 +30,7 @@ const t = words({
 		),
 		ai: (name: string) => (
 			<>
-				“<bdi>{name}</bdi>”
+				“<strong><bdi>{name}</bdi></strong>”
 			</>
 		),
 		anAI: "An AI",
@@ -59,7 +60,7 @@ const t = words({
 		),
 		ai: (name) => (
 			<>
-				« <bdi>{name}</bdi> »
+				« <strong><bdi>{name}</bdi></strong> »
 			</>
 		),
 		anAI: "Une IA",

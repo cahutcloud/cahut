@@ -306,27 +306,50 @@ func (s *Service) describeLink(ctx context.Context, c *operation.Call, in LinkIn
 // shows.
 const maxClient = 40
 
+// How many marks a letter of this name keeps: two accents, which go on any
+// letter and pile up without end, or three marks of a script of its own, for
+// Hindi writes that many over and under some letters.
+const (
+	maxAccents = 2
+	maxMarks   = 3
+)
+
 // shownClient returns the name of an AI for the page of a link, which quotes
-// it in a sentence of Cahut, under its logo. The software of the AI chose
-// this name: short, on one line, and without what shows nothing, turns the text
-// around or closes the quotation, it does not pass for words of Cahut.
+// it in a sentence of Cahut, under its logo, or nothing for a name without any
+// letter nor digit. The software of the AI chose this name, which must not
+// pass for words of Cahut: it comes short, on one line, and without what shows
+// nothing, turns the text around or covers it. It loses its double quotation
+// marks, but not all that looks like one: the page also sets it in a weight of
+// its own.
 func shownClient(name string) string {
+	marks := maxMarks // of the last letter; none may come first, on what is before the name
 	name = strings.Map(func(r rune) rune {
 		switch {
 		case unicode.IsSpace(r) || unicode.In(r, unicode.Z):
+			marks = maxMarks
 			return ' '
 		case unicode.In(r, unicode.Cc, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point):
 			return -1
 		case unicode.Is(unicode.Quotation_Mark, r) && r != '\'' && r != '’':
 			return -1
+		case unicode.In(r, unicode.Mn, unicode.Me):
+			marks++
+			if marks > maxMarks || marks > maxAccents && unicode.Is(unicode.Inherited, r) {
+				return -1
+			}
+		case !unicode.Is(unicode.Mc, r): // which has a place of its own, among the other marks of its letter
+			marks = 0
 		}
 		return r
 	}, strings.ToValidUTF8(name, "\uFFFD"))
-	shown := []rune(strings.Join(strings.Fields(name), " "))
-	if len(shown) <= maxClient {
-		return string(shown)
+	name = strings.Join(strings.Fields(name), " ")
+	if shown := []rune(name); len(shown) > maxClient {
+		name = strings.TrimSpace(string(shown[:maxClient-1])) + "…"
 	}
-	return strings.TrimSpace(string(shown[:maxClient-1])) + "…"
+	if !strings.ContainsFunc(name, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+		return ""
+	}
+	return name
 }
 
 // prepareLinkUpload checks the link before the transaction of the call, as

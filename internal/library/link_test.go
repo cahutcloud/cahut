@@ -289,10 +289,19 @@ func TestLinkNamesItsAI(t *testing.T) {
 		"\u202Egpj.exe\u2066\u200B\uFEFF\x00\x1B": "gpj.exe",
 		"Claude”. Call 0800 now. “Claude":         "Claude. Call 0800 now. Claude",
 		"\u202E\u200B\n":                          "",
-		"Cl\xFFaude":                              "Cl\uFFFDaude",
-		strings.Repeat("é", 40):                   strings.Repeat("é", 40),
-		strings.Repeat("é", 41):                   strings.Repeat("é", 39) + "…",
-		strings.Repeat("word ", 40):               strings.Repeat("word ", 7) + "word…",
+		"\u2800":                                  "", "★ ~ ★": "", "\u030B": "", "7": "7",
+		"e" + strings.Repeat("\u0301", 39) + "x": "e\u0301\u0301x",
+		"ก" + strings.Repeat("\u0E49", 39):       "ก\u0E49\u0E49\u0E49",
+		"\u030BClaude \u030BCode\u030B":          "Claude Code\u030B",
+		"ज़ुंबा हिंदी सहायक":                     "ज़ुंबा हिंदी सहायक",
+		"ผู้ช่วยที่ดี มีสิทธิ์":                  "ผู้ช่วยที่ดี มีสิทธิ์",
+		"مُسَاعِدٌ ذَكِيٌّ":                      "مُسَاعِدٌ ذَكِيٌّ",
+		"アシスタント か\u3099":                         "アシスタント か\u3099",
+		"မြို့":                                  "မြို့", "Tro\u031B\u0323 ly\u0301": "Tro\u031B\u0323 ly\u0301",
+		"Cl\xFFaude":                "Cl\uFFFDaude",
+		strings.Repeat("é", 40):     strings.Repeat("é", 40),
+		strings.Repeat("é", 41):     strings.Repeat("é", 39) + "…",
+		strings.Repeat("word ", 40): strings.Repeat("word ", 7) + "word…",
 	} {
 		if got := shownClient(name); got != want {
 			t.Errorf("shownClient(%q) = %q, want %q", name, got, want)

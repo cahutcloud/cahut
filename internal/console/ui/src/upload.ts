@@ -157,6 +157,7 @@ class Tries {
 	/** Something got through: the next cut starts from one second again. */
 	through(): void {
 		this.waits = this.failures = 0;
+		holdScreen();
 	}
 
 	/** Waits after err, or throws it when another try would not do. */
@@ -421,6 +422,7 @@ class Uploads {
 	private async sendParts(key: string, body: Blob, upload: string, size: number, tries: Tries, signal: AbortSignal): Promise<void> {
 		const path = partsOf(upload);
 		let at = 0;
+		let furthest = 0;
 		let cut = false;
 		while (at < body.size) {
 			try {
@@ -435,9 +437,12 @@ class Uploads {
 				// A slice names a part of the file: the browser reads it from the
 				// disk as it goes, and never holds a video in memory.
 				const from = at;
-				at = await ask("PUT", `${path}?offset=${from}`, signal, body.slice(from, from + size), (n) =>
-					this.show(key, { sent: Math.min(from + n, body.size) }),
-				);
+				at = await ask("PUT", `${path}?offset=${from}`, signal, body.slice(from, from + size), (n) => {
+					// Bytes that go again and again get nowhere.
+					if (from + n > furthest) holdScreen();
+					furthest = Math.max(furthest, from + n);
+					this.show(key, { sent: Math.min(from + n, body.size) });
+				});
 				tries.through();
 			} catch (err) {
 				cut = true;
@@ -464,19 +469,34 @@ function hold(e: BeforeUnloadEvent): void {
 	e.preventDefault();
 }
 
+/** How long the screen stays on when nothing goes through: a phone left alone would empty its battery. */
+const screenPatience = 5 * 60_000;
+
 /** What keeps the screen on: a phone that sleeps stops its files. A browser may have no such lock, or refuse it. */
 let screenLock: Promise<WakeLockSentinel | undefined> | undefined;
+let screenTimer = 0;
 
 function releaseScreen(): void {
+	clearTimeout(screenTimer);
 	screenLock?.then((lock) => lock?.release());
 	screenLock = undefined;
 }
 
-/** Keeps the screen on, once more when the page is seen again: a browser lets go of the lock of a page that hides. */
+/**
+ * Keeps the screen on for a while more: files have just begun to go,
+ * something went through, or the connection or the person came back.
+ */
 function holdScreen(): void {
-	if (document.visibilityState !== "visible") return;
-	releaseScreen();
-	screenLock = navigator.wakeLock?.request("screen").catch(() => undefined);
+	if (busy.size === 0 || document.visibilityState !== "visible") return;
+	clearTimeout(screenTimer);
+	screenTimer = window.setTimeout(releaseScreen, screenPatience);
+	screenLock ??= navigator.wakeLock?.request("screen").catch(() => undefined);
+}
+
+/** A browser lets go of the lock of a page that hides: it is asked again once the page is seen. */
+function screenSeen(): void {
+	if (document.visibilityState === "visible") holdScreen();
+	else releaseScreen();
 }
 
 /** Keeps in busy who has files on their way, and watches the page for as long as one has. */
@@ -487,12 +507,14 @@ function mark(u: Uploads, going: boolean): void {
 	if (before === 0 && busy.size > 0) {
 		addEventListener("beforeunload", hold);
 		addEventListener("pagehide", stopUploads);
-		document.addEventListener("visibilitychange", holdScreen);
+		addEventListener("online", holdScreen);
+		document.addEventListener("visibilitychange", screenSeen);
 		holdScreen();
 	} else if (before > 0 && busy.size === 0) {
 		removeEventListener("beforeunload", hold);
 		removeEventListener("pagehide", stopUploads);
-		document.removeEventListener("visibilitychange", holdScreen);
+		removeEventListener("online", holdScreen);
+		document.removeEventListener("visibilitychange", screenSeen);
 		releaseScreen();
 	}
 }
