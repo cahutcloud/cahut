@@ -179,6 +179,33 @@ func TestSearch(t *testing.T) {
 	}
 }
 
+// TestUpdateSearchesTheFilesThatStay checks that a search finds the words
+// of the pages that an update leaves as they are, and of those it edits.
+func TestUpdateSearchesTheFilesThatStay(t *testing.T) {
+	f := setup(t)
+	id := publishFiles(t, f, map[string]string{
+		"index.html":      "<h1>Summer</h1>",
+		"pages/shop.html": "<p>Umbrellas</p>",
+		"pages/team.html": "<p>Ana and Ben</p>",
+		"pages/old.html":  "<p>Raincoats</p>",
+	})
+	f.updated(t, `{"window": "olivier/q3", "files": [{"path": "index.html", "content": "<h1>Autumn</h1>"}], "remove": ["pages/old.html"],
+		"edits": [{"path": "pages/team.html", "find": "Ben", "replace": "Chloe"}]}`)
+	for query, want := range map[string]int{"autumn": 1, "umbrellas": 1, "ana chloe": 1, "summer": 0, "ben": 0, "raincoats": 0} {
+		out, err := f.invoke(t, f.olivier, "list_windows", `{"query": "`+query+`"}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := len(out.(List).Windows); got != want {
+			t.Errorf("a search of %q finds %d Windows, want %d", query, got, want)
+		}
+	}
+	// The page that stays is still shared with the version before.
+	if !sameFile(t, f.s, id, "pages/shop.html") {
+		t.Error("pages/shop.html is written again, though it stays")
+	}
+}
+
 func TestReadTexts(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
@@ -233,11 +260,11 @@ func TestReadTexts(t *testing.T) {
 		texts = append(texts, s)
 	}
 	rows.Close()
-	if want := []string{"Mountains of Morocco Atlas notes", "Rivers of Morocco", ""}; !slices.Equal(texts, want) {
+	if want := []string{"Mountains of Morocco Atlas notes", "Rivers of Morocco Atlas notes", ""}; !slices.Equal(texts, want) {
 		t.Errorf("the texts read = %q, want %q", texts, want)
 	}
 	out, err := f.invoke(t, f.olivier, "list_windows", `{"query": "rivers"}`)
-	if err != nil || len(out.(List).Windows) != 1 || out.(List).Windows[0].Excerpt != "Rivers of Morocco" {
+	if err != nil || len(out.(List).Windows) != 1 || out.(List).Windows[0].Excerpt != "Rivers of Morocco Atlas notes" {
 		t.Errorf("a search after ReadTexts = %+v, %v", out, err)
 	}
 	if n := f.count(t, "SELECT count(*) FROM window_search WHERE window_search MATCH 'mountains'"); n != 0 {

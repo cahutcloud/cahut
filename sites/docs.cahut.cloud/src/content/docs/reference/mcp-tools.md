@@ -80,7 +80,7 @@ The Cahut gives these instructions to the AI when it connects:
 | [`set_window_access`](#set_window_access) | Set who opens a Window: author, its author alone, for themself; room, the members of its Room (the default); internal, everyone signed in to the Cahut, except in an individual Cahut; key, anyone who types its Key; or public, anyone with its address. The access may end at a date, after which the Window opens to its Room only. For key, Cahut draws a Key unless you give one, and returns it once: give it to the person. Making a Window public waits for the approval of a person. Knock first when it makes a Window public: a person approves the call before it runs. |
 | [`trash_window`](#trash_window) | Put a Window of this Cahut in the trash: it no longer opens and leaves the lists, until restore_window brings it back as it was. |
 | [`update_room`](#update_room) | Change the title of a Room of this Cahut, its description, or both. Its name, and so its address, stays. Give the old title and description again to undo it. |
-| [`update_window`](#update_window) | Publish a new version of a Window of this Cahut: give all its files again, as for publish_window. Its address stays. Its current version becomes the previous one, which rollback_window goes back to; the version before that is deleted. Its database stays and runs the new migrations. Cahut calls no other system. Knock first when it lets anyone change or delete the rows of a public Window: a person approves the call before it runs. |
+| [`update_window`](#update_window) | Publish a new version of a Window of this Cahut: give only what changes, every other file stays. Its address stays. Its current version becomes the previous one, which rollback_window goes back to; the version before that is deleted. Its database stays and runs the new migrations. Cahut calls no other system. Knock first when it lets anyone change or delete the rows of a public Window: a person approves the call before it runs. |
 
 ## `add_room_member`
 
@@ -8102,7 +8102,7 @@ Title: Retitle and describe a Room. Annotations: `readOnlyHint: false`, `destruc
 
 ## `update_window`
 
-Publish a new version of a Window of this Cahut: give all its files again, as for publish_window. Its address stays. Its current version becomes the previous one, which rollback_window goes back to; the version before that is deleted. Its database stays and runs the new migrations. Cahut calls no other system. Knock first when it lets anyone change or delete the rows of a public Window: a person approves the call before it runs.
+Publish a new version of a Window of this Cahut: give only what changes, every other file stays. Its address stays. Its current version becomes the previous one, which rollback_window goes back to; the version before that is deleted. Its database stays and runs the new migrations. Cahut calls no other system. Knock first when it lets anyone change or delete the rows of a public Window: a person approves the call before it runs.
 
 Knock first when it lets anyone change or delete the rows of a public Window: that call of an AI makes a Knock, which the person it acts for approves ([Operations](/reference/operations/#knock-first)).
 
@@ -8112,7 +8112,8 @@ Title: Update a Window. Annotations: `readOnlyHint: false`, `destructiveHint: tr
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `declaration` | object or null | yes | what the pages do: Cahut lets them load and call the origins listed here, and nothing else |
+| `window` | string | yes | the Window's id or address, or its Room and its name as room/name |
+| `declaration` | object or null | no | what the pages do, given whole; it stays when absent |
 | `declaration.scripts` | boolean | yes | whether the pages run scripts, inline or in files |
 | `declaration.data` | object or null | no | a SQLite database of the Window on the server, for a poll, a form or a tracker, which its pages call at .data/ under its root |
 | `declaration.data.closes` | string or null | no | when the queries that write stop |
@@ -8121,14 +8122,19 @@ Title: Update a Window. Annotations: `readOnlyHint: false`, `destructiveHint: tr
 | `declaration.data.readable` | object | no | the tables, and their columns, that readers SELECT themselves at .data/sql; other columns read as NULL. List nothing private |
 | `declaration.forms` | array of strings or null | no | the origins that the forms of the pages send to, if any |
 | `declaration.origins` | array of strings or null | no | every origin the pages load anything from or call, in the browser of their readers, such as https://cdn.jsdelivr.net or https://fonts.gstatic.com; https://\*.example.com for the subdomains of example.com. The files of the Window need none, nor do the blob: and data: URLs that the pages make |
-| `files` | array of objects or null | yes | every file of the new version, as for publish_window; files left out are not in it |
+| `description` | string or null | no | a new description, a sentence or two of plain text; empty to remove it, and it stays when absent |
+| `edits` | array of objects or null | no | changes to the text of files that stay, in order |
+| `edits[].find` | string | yes | exact text, which the file holds once |
+| `edits[].path` | string | yes |  |
+| `edits[].all` | boolean | no | change every occurrence |
+| `edits[].replace` | string | no | the text that takes its place; without it, the text goes |
+| `files` | array of objects or null | no | files to add or replace, as for publish_window; the others stay |
 | `files[].path` | string | yes | relative path with / as separator, such as index.html or img/logo.svg |
 | `files[].content` | string | no | what the file holds, unless from_skill gives it |
 | `files[].encoding` | string | no | utf-8 (the default) or base64, for binary files |
 | `files[].from_skill` | string | no | a file of a skill to copy here in place of content, such as charte-acme/assets/logo.svg |
-| `window` | string | yes | the Window's id or address, or its Room and its name as room/name |
-| `description` | string or null | no | a new description, a sentence or two of plain text; empty to remove it, and it stays when absent |
 | `follows` | array of strings or null | no | the skills of this Cahut that the Window follows, as for publish_window |
+| `remove` | array of strings or null | no | paths of files to take away |
 | `title` | string | no | a new title; the title stays when empty. The address does not change |
 
 <details>
@@ -8140,7 +8146,7 @@ Title: Update a Window. Annotations: `readOnlyHint: false`, `destructiveHint: tr
   "properties": {
     "declaration": {
       "additionalProperties": false,
-      "description": "what the pages do: Cahut lets them load and call the origins listed here, and nothing else",
+      "description": "what the pages do, given whole; it stays when absent",
       "properties": {
         "data": {
           "additionalProperties": false,
@@ -8248,8 +8254,40 @@ Title: Update a Window. Annotations: `readOnlyHint: false`, `destructiveHint: tr
         "string"
       ]
     },
+    "edits": {
+      "description": "changes to the text of files that stay, in order",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "all": {
+            "description": "change every occurrence",
+            "type": "boolean"
+          },
+          "find": {
+            "description": "exact text, which the file holds once",
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "replace": {
+            "description": "the text that takes its place; without it, the text goes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "find"
+        ],
+        "type": "object"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
     "files": {
-      "description": "every file of the new version, as for publish_window; files left out are not in it",
+      "description": "files to add or replace, as for publish_window; the others stay",
       "items": {
         "additionalProperties": false,
         "properties": {
@@ -8290,6 +8328,16 @@ Title: Update a Window. Annotations: `readOnlyHint: false`, `destructiveHint: tr
         "array"
       ]
     },
+    "remove": {
+      "description": "paths of files to take away",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "null",
+        "array"
+      ]
+    },
     "title": {
       "description": "a new title; the title stays when empty. The address does not change",
       "type": "string"
@@ -8300,9 +8348,7 @@ Title: Update a Window. Annotations: `readOnlyHint: false`, `destructiveHint: tr
     }
   },
   "required": [
-    "window",
-    "files",
-    "declaration"
+    "window"
   ],
   "type": "object"
 }

@@ -34,9 +34,10 @@ type Edit struct {
 
 // composed is a version of a Window made from another, and how it was made.
 type composed struct {
-	files  []decoded // every file of the version, by path
-	size   int64
-	copied []string // from skills, for the Logbook
+	files   []decoded // every file of the version, by path
+	size    int64     // of them all
+	written int64     // of those that do not stay, which the disk takes anew
+	copied  []string  // from skills, for the Logbook
 	// How many files the update wrote, edited and removed, and how many
 	// stayed.
 	wrote, edited, removed, kept int
@@ -124,6 +125,8 @@ func (s *Service) compose(id int64, version int, files []File, edits []Edit, rem
 		out.files = append(out.files, f)
 		if f.kept {
 			out.kept++
+		} else {
+			out.written += f.size
 		}
 	}
 	slices.SortFunc(out.files, func(a, b decoded) int { return cmp.Compare(a.path, b.path) })
