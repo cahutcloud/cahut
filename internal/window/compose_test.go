@@ -213,14 +213,49 @@ func TestComposeEditsTextOnly(t *testing.T) {
 	}
 }
 
-// TestComposeBoundsWhatEditsMake checks that an edit of 1 MiB that would
-// make a page of 1 TiB is refused before the page is made.
+// TestComposeBoundsWhatEditsSearch checks that a few edits of a large page
+// are refused once they search more than MaxSearched, since the Cahut waits
+// for them.
+func TestComposeBoundsWhatEditsSearch(t *testing.T) {
+	f := setup(t)
+	id := publishFiles(t, f, map[string]string{"index.html": "<h1>Q3</h1>" + strings.Repeat("x", 31<<20), "a.css": "p {}"})
+	// Eight edits of the page search 248 MiB, and that of the style sheet
+	// four bytes more.
+	edits := slices.Repeat([]Edit{{Path: "index.html", Find: "<h1>Q3", Replace: "<h1>Q3"}}, 8)
+	edits = append(edits, Edit{Path: "a.css", Find: "p", Replace: "b"})
+	if _, err := f.s.compose(id, 1, nil, edits, nil, nil); err != nil {
+		t.Errorf("edits that search 248 MiB: %v", err)
+	}
+	_, err := f.s.compose(id, 1, nil, append(edits, edits[0]), nil, nil)
+	want := `edit 10: the edits of this call search more than 256 MiB in all: give "index.html" whole in files`
+	if !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), want) {
+		t.Errorf("err = %v, want ErrInvalid with %q", err, want)
+	}
+}
+
+// TestComposeBoundsWhatEditsMake checks that the size of a Window bounds the
+// version that results, not what each edit leaves on the way, and that an
+// edit which would fill the memory is refused before its text is made.
 func TestComposeBoundsWhatEditsMake(t *testing.T) {
 	f := setup(t)
-	id := publishFiles(t, f, map[string]string{"index.html": strings.Repeat("x", 1<<20)})
-	_, err := f.s.compose(id, 1, nil, []Edit{{Path: "index.html", Find: "x", Replace: strings.Repeat("y", 1<<20), All: true}}, nil, nil)
-	if !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "files total more than 32 MiB") {
-		t.Errorf("err = %v, want ErrInvalid", err)
+	id := publishFiles(t, f, map[string]string{"index.html": strings.Repeat("x", 1<<10)})
+	long := strings.Repeat("y", 40<<10)
+	grow := Edit{Path: "index.html", Find: "x", Replace: long, All: true} // to 40 MiB
+	shrink := Edit{Path: "index.html", Find: long, Replace: "z", All: true}
+
+	v, err := f.s.compose(id, 1, nil, []Edit{grow, shrink}, nil, nil)
+	if err != nil || v.size != 1<<10 || string(v.files[0].data) != strings.Repeat("z", 1<<10) {
+		t.Errorf("a page that grows, then shrinks: %d bytes, %v", v.size, err)
+	}
+	fill := Edit{Path: "index.html", Find: "x", Replace: strings.Repeat("y", 1<<20), All: true} // to 1 GiB
+	for want, edits := range map[string][]Edit{
+		"files total more than 32 MiB": {grow},
+		"edit 2: with this change the files total more than 64 MiB, and a Window holds 32 MiB at most": {
+			{Path: "index.html", Find: "x", Replace: "x", All: true}, fill},
+	} {
+		if _, err := f.s.compose(id, 1, nil, edits, nil, nil); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want ErrInvalid with %q", err, want)
+		}
 	}
 }
 

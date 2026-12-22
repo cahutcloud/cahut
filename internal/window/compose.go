@@ -10,10 +10,19 @@ import (
 	"cahut.cloud/internal/operation"
 )
 
-// MaxEdits is the most edits that an update takes. Each reads the whole
-// text of its file, in the transaction of the call, which the rest of the
-// Cahut waits for.
-const MaxEdits = 500
+// Limits of the edits of an update. They apply in the transaction of the
+// call, which holds the one write connection of the Cahut, and each reads
+// its whole file: their number alone would let 500 edits of a large page
+// stop the Cahut for a minute.
+const (
+	MaxEdits    = 500
+	MaxSearched = 256 << 20 // bytes, the size of its file counted for each edit
+)
+
+// maxOnTheWay is the most that the files of a version total between two
+// edits, in bytes. One edit may grow a page that the next one shrinks: the
+// version that results is held to MaxSize, and this bounds the memory.
+const maxOnTheWay = 2 * MaxSize
 
 // Edit changes text inside a file that stays.
 type Edit struct {
@@ -79,10 +88,14 @@ func (s *Service) compose(id int64, version int, files []File, edits []Edit, rem
 		return composed{}, err
 	}
 	defer root.Close()
+	var searched int64
 	for i, e := range edits {
 		f, ok := byPath[e.Path]
 		if !ok {
 			return composed{}, operation.Invalidf("edit %d: the Window has no file %q", i+1, e.Path)
+		}
+		if searched += f.size; searched > MaxSearched {
+			return composed{}, operation.Invalidf("edit %d: the edits of this call search more than %d MiB in all: give %q whole in files", i+1, MaxSearched>>20, e.Path)
 		}
 		if f.kept {
 			text := isText(mediaType(f.path))
@@ -98,7 +111,7 @@ func (s *Service) compose(id int64, version int, files []File, edits []Edit, rem
 			f.kept = false
 			out.edited++
 		}
-		if f.data, err = e.apply(i+1, f.data, MaxSize-out.size); err != nil {
+		if f.data, err = e.apply(i+1, f.data, maxOnTheWay-out.size); err != nil {
 			return composed{}, err
 		}
 		out.size += int64(len(f.data)) - f.size
@@ -149,23 +162,26 @@ func (e Edit) apply(n int, text []byte, room int64) ([]byte, error) {
 	if e.Find == "" {
 		return nil, operation.Invalidf("edit %d: find is empty: give the text of %q to change", n, e.Path)
 	}
-	find := []byte(e.Find)
-	times := bytes.Count(text, find)
-	if times == 1 && bytes.Index(text, find) != bytes.LastIndex(text, find) {
+	find, replace := []byte(e.Find), []byte(e.Replace)
+	first := bytes.Index(text, find)
+	if first < 0 {
+		return nil, operation.Invalidf("edit %d: %q does not hold the text to find", n, e.Path)
+	}
+	times := 1
+	if e.All {
+		times = bytes.Count(text, find)
+	} else if bytes.Contains(text[first+1:], find) {
 		// Count leaves out a place that overlaps the one before, such as
 		// the second "</div></div>" of "</div></div></div>".
-		times = 2
-	}
-	switch {
-	case times == 0:
-		return nil, operation.Invalidf("edit %d: %q does not hold the text to find", n, e.Path)
-	case times > 1 && !e.All:
-		return nil, operation.Invalidf("edit %d: %q holds the text to find %d times: give more text around it, or set all", n, e.Path, times)
+		return nil, operation.Invalidf("edit %d: %q holds the text to find %d times: give more text around it, or set all", n, e.Path, max(bytes.Count(text, find), 2))
 	}
 	// Checked before the text is made: a short call could ask for more
 	// than the server has memory.
-	if grown := int64(times) * int64(len(e.Replace)-len(e.Find)); grown > 0 && grown > room {
-		return nil, errTooLarge
+	if grown := int64(times) * int64(len(replace)-len(find)); grown > 0 && grown > room {
+		return nil, operation.Invalidf("edit %d: with this change the files total more than %d MiB, and a Window holds %d MiB at most", n, maxOnTheWay>>20, MaxSize>>20)
 	}
-	return bytes.ReplaceAll(text, find, []byte(e.Replace)), nil
+	if e.All {
+		return bytes.ReplaceAll(text, find, replace), nil
+	}
+	return slices.Concat(text[:first], replace, text[first+len(find):]), nil
 }
