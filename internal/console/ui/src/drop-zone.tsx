@@ -118,6 +118,14 @@ function covered(): boolean {
 	return document.querySelector("dialog[open]") !== null;
 }
 
+/**
+ * Gives the focus of a button that goes away to the zone, or to what stands in
+ * its place, which bears data-focus too.
+ */
+export function focusZone(): void {
+	document.querySelector<HTMLElement>("[data-focus]")?.focus();
+}
+
 /** The most files on their way that the page names, the first ones: the others wait. */
 const shown = 4;
 
@@ -125,11 +133,21 @@ const shown = 4;
  * The zone, the choice of keeping the originals, and what goes. onAdded gets
  * each file as it enters the library, and onMissed says that one may have
  * entered it unheard. target stays the same object for as long as its files
- * matter: see useUploads.
+ * matter: see useUploads. closed takes the place of the zone when nothing
+ * more may go; what is on its way goes on. children show what came of the
+ * files, and outcome says it to screen readers, in place of how many went.
  */
-export function DropZone({ target, onAdded, onMissed }: { target: Target; onAdded: (a: Added) => void; onMissed?: () => void }) {
+export function DropZone(props: {
+	target: Target;
+	onAdded?: (a: Added) => void;
+	onMissed?: () => void;
+	closed?: ComponentChildren;
+	outcome?: string;
+	children?: ComponentChildren;
+}) {
+	const { target, onAdded, onMissed, closed, outcome, children } = props;
+	const open = !closed;
 	const { list, missed, add, cancel, retry } = useUploads(target);
-	const field = useRef<HTMLInputElement>(null);
 	const [originals, setOriginals] = useState(false);
 	const [over, setOver] = useState(false);
 
@@ -140,7 +158,7 @@ export function DropZone({ target, onAdded, onMissed }: { target: Target; onAdde
 		const drag = (e: DragEvent) => {
 			if (!e.dataTransfer?.types.includes("Files")) return;
 			e.preventDefault();
-			if (covered()) e.dataTransfer.dropEffect = "none";
+			if (covered() || !open) e.dataTransfer.dropEffect = "none";
 			else setOver(true);
 		};
 		const leave = (e: DragEvent) => {
@@ -150,11 +168,11 @@ export function DropZone({ target, onAdded, onMissed }: { target: Target; onAdde
 			setOver(false);
 			if (!e.dataTransfer?.types.includes("Files")) return;
 			e.preventDefault();
-			if (!covered()) filesOf(e.dataTransfer).then(send);
+			if (!covered() && open) filesOf(e.dataTransfer).then(send);
 		};
 		const paste = (e: ClipboardEvent) => {
 			const files = Array.from(e.clipboardData?.files ?? []);
-			if (files.length === 0 || covered()) return;
+			if (files.length === 0 || covered() || !open) return;
 			// Cells of a spreadsheet come as a text and as its picture: a field
 			// takes the text.
 			if (e.target instanceof HTMLElement && e.target.matches("input, textarea") && e.clipboardData?.types.includes("text/plain")) return;
@@ -171,7 +189,7 @@ export function DropZone({ target, onAdded, onMissed }: { target: Target; onAdde
 			removeEventListener("drop", drop);
 			document.removeEventListener("paste", paste);
 		};
-	}, [add, originals]);
+	}, [add, originals, open]);
 
 	// The files that were there when the screen opened are in the list that it
 	// loaded.
@@ -180,7 +198,7 @@ export function DropZone({ target, onAdded, onMissed }: { target: Target; onAdde
 		for (const s of list) {
 			if (!s.added || told.current.has(s.key)) continue;
 			told.current.add(s.key);
-			onAdded(s.added);
+			onAdded?.(s.added);
 		}
 	}, [list]);
 	const known = useRef(missed);
@@ -190,37 +208,45 @@ export function DropZone({ target, onAdded, onMissed }: { target: Target; onAdde
 		onMissed?.();
 	}, [missed]);
 
-	/** Takes files out of the list, and gives the focus of their button back to the zone. */
 	const remove = (files: Sending[]) => {
 		for (const s of files) cancel(s.key);
-		field.current?.focus();
+		focusZone();
+	};
+	const again = (files: Sending[]) => {
+		for (const s of files) retry(s.key);
+		focusZone();
 	};
 
 	return (
 		<div class="drop">
-			<label class="drop-zone" data-over={over || undefined}>
-				<Upload class="i drop-zone__icon" size={24} aria-hidden="true" />
-				<span class="drop-zone__words">
-					{/* Nobody drops or pastes with a finger: the button says it all. */}
-					<span class="drop-zone__mouse">{t.drop} </span>
-					<span class="c-btn c-btn--primary drop-zone__button">
-						<span class="drop-zone__mouse">{t.choose}</span>
-						<span class="drop-zone__touch">{t.chooseAlone}</span>
-					</span>
-				</span>
-				<input
-					ref={field}
-					class="visually-hidden"
-					type="file"
-					multiple
-					onChange={(e) => {
-						send(Array.from(e.currentTarget.files ?? []));
-						e.currentTarget.value = ""; // the same file may be given twice
-					}}
-				/>
-			</label>
-			<KeepOriginals checked={originals} onChange={setOriginals} />
-			<Sendings list={list} onRemove={remove} onRetry={(files) => (files.forEach((s) => retry(s.key)), field.current?.focus())} />
+			{closed || (
+				<>
+					<label class="drop-zone" data-over={over || undefined}>
+						<Upload class="i drop-zone__icon" size={24} aria-hidden="true" />
+						<span class="drop-zone__words">
+							{/* Nobody drops or pastes with a finger: the button says it all. */}
+							<span class="drop-zone__mouse">{t.drop} </span>
+							<span class="c-btn c-btn--primary drop-zone__button">
+								<span class="drop-zone__mouse">{t.choose}</span>
+								<span class="drop-zone__touch">{t.chooseAlone}</span>
+							</span>
+						</span>
+						<input
+							class="visually-hidden"
+							data-focus
+							type="file"
+							multiple
+							onChange={(e) => {
+								send(Array.from(e.currentTarget.files ?? []));
+								e.currentTarget.value = ""; // the same file may be given twice
+							}}
+						/>
+					</label>
+					<KeepOriginals checked={originals} onChange={setOriginals} />
+				</>
+			)}
+			{children}
+			<Sendings list={list} outcome={outcome} onRemove={remove} onRetry={again} />
 		</div>
 	);
 }
@@ -241,12 +267,15 @@ export function KeepOriginals({ checked, onChange }: { checked: boolean; onChang
 	);
 }
 
-/** What goes to a library, and what came of it. */
-function Sendings({ list, onRemove, onRetry }: { list: Sending[]; onRemove: (files: Sending[]) => void; onRetry: (files: Sending[]) => void }) {
+/** What goes to a library, and what came of it: how many files went, unless the page has an outcome of its own. */
+function Sendings(props: { list: Sending[]; outcome?: string; onRemove: (files: Sending[]) => void; onRetry: (files: Sending[]) => void }) {
+	const { list, outcome, onRemove, onRetry } = props;
 	const going = list.filter(isGoing);
 	const done = list.filter((s) => s.state === "done");
 	const failed = list.filter((s) => s.state === "failed");
-	const result = [done.length > 0 && t.sent(done.length), failed.length > 0 && t.notSent(failed.length)].filter(Boolean).join(" ");
+	const notes = alike(done, (s) => (s.added ? noteOf(s.added) : ""));
+	const sent = outcome === undefined && going.length === 0 && done.length > 0;
+	const result = [sent ? t.sent(done.length) : outcome, failed.length > 0 && t.notSent(failed.length)].filter(Boolean).join(" ");
 	const live = list.length - failed.length;
 	const stoppable = going.filter((s) => !isEnding(s));
 	// A screen reader hears that files go, that the connection breaks and how
@@ -257,13 +286,15 @@ function Sendings({ list, onRemove, onRetry }: { list: Sending[]; onRemove: (fil
 			<p class="visually-hidden" role="status">
 				{said}
 			</p>
-			{list.length > 0 && (
+			{(going.length > 0 || sent || failed.length > 0 || notes.length > 0) && (
 				<div class="sendings">
 					{going.length > 0 && live > 1 && (
 						<div class="sendings__all">
 							<div class="sendings__head">
-								<span class="sendings__title">{t.sending(live)}</span>
-								<span class="c-small c-muted sendings__count">{t.arrived(done.length, live)}</span>
+								<div class="sendings__said">
+									<span class="sendings__title">{t.sending(live)}</span>
+									<span class="c-small c-muted sendings__count">{t.arrived(done.length, live)}</span>
+								</div>
 								{going.length > 1 && (
 									<button class="c-btn c-btn--ghost c-btn--sm" type="button" disabled={stoppable.length === 0} onClick={() => onRemove(stoppable)}>
 										{t.cancelAll}
@@ -281,7 +312,7 @@ function Sendings({ list, onRemove, onRetry }: { list: Sending[]; onRemove: (fil
 						</ul>
 					)}
 					{going.length > shown && <p class="c-small c-muted">{t.more(going.length - shown)}</p>}
-					{going.length === 0 && done.length > 0 && (
+					{sent && (
 						<p class="setting__done">
 							<Check class="i" size={16} aria-hidden="true" />
 							{t.sent(done.length)}
@@ -292,7 +323,7 @@ function Sendings({ list, onRemove, onRetry }: { list: Sending[]; onRemove: (fil
 							{error}
 						</Told>
 					))}
-					{alike(done, (s) => (s.added ? noteOf(s.added) : "")).map(([note, files]) => (
+					{notes.map(([note, files]) => (
 						<Told key={note} level="warning" files={files} onDismiss={() => onRemove(files)}>
 							{files[0].added && noteOf(files[0].added, files.length)}
 						</Told>
@@ -369,6 +400,8 @@ export function Told(props: { level: "danger" | "warning"; files: Sending[]; chi
 		<div class={`c-alert c-alert--${props.level} told`}>
 			<Icon class="i" size={18} aria-hidden="true" />
 			<div class="told__text">
+				{/* The names of many do not all show at once. */}
+				{props.level === "danger" && props.files.length > 1 && <p>{t.notSent(props.files.length)}</p>}
 				<ul class="told__files">
 					{props.files.map((s) => (
 						<li key={s.key}>{s.added ? nameOf(s.added.file) : s.name}</li>

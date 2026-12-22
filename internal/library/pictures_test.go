@@ -155,9 +155,9 @@ func TestPicturesInJPEG(t *testing.T) {
 	}
 }
 
-// split returns a video of one track, whose one sample is said to be n
+// inSamples returns a video of one track, whose one sample is said to be n
 // samples of size bytes.
-func split(t *testing.T, f film, n, size int) []byte {
+func inSamples(t *testing.T, f film, n, size int) []byte {
 	t.Helper()
 	f.clips = f.clips[:1]
 	b := f.bytes()
@@ -188,10 +188,10 @@ func TestVideoInCrumbs(t *testing.T) {
 		b     []byte
 		reads int
 	}{
-		"samples of a byte, in JPEG":      {split(t, coded("jpeg", fills), n, 1), maxPieces + 100},
+		"samples of a byte, in JPEG":      {inSamples(t, coded("jpeg", fills), n, 1), maxPieces + 100},
 		"samples of no byte, in JPEG":     {empty.bytes(), 5000},
 		"units of no byte":                {units.bytes(), 5000},
-		"units of no byte, a sample each": {split(t, units, n, 1), 5000},
+		"units of no byte, a sample each": {inSamples(t, units, n, 1), 5000},
 	} {
 		f := &counted{memory: tc.b}
 		if found, _, err := look(t.Context(), f, int64(len(tc.b))); found != traceUnknown || err != nil {

@@ -79,6 +79,7 @@ func (s *Service) windowsOf(ctx context.Context, c *operation.Call, files ...int
 func (s *Service) Register(r *operation.Registry) {
 	s.registerFiles(r)
 	s.registerUploads(r)
+	s.registerLinks(r)
 	s.registerAddresses(r)
 }
 

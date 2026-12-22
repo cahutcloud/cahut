@@ -36,7 +36,8 @@ func TestRun(t *testing.T) {
 		"http-api.md": {"## Sessions", "| `POST /server/api/add_domain` | Administrators of the server | yes |", "| 401 Unauthorized |",
 			"| `POST /server/api/cahuts/<domain>/suspend_cahut` |", "| `POST /server/api/cahuts/<domain>/get_cahut` | Administrators of the server | yes |", "| `POST /console/api/list_rooms` | Any person | yes |",
 			"| `password_too_short` | `length`, `limit` | The password has {length} characters: use at least {limit} |", "| `session_ended` |  | Invalid or ended session |",
-			"| `PUT /-/upload-part/<upload>?offset=<n>` |", "| `POST /console/api/finish_upload` | Whoever holds the upload | no |"},
+			"| `PUT /-/upload-part/<upload>?offset=<n>` |", "| `POST /console/api/finish_upload` | Whoever holds the upload | no |",
+			"| `PUT /-/upload/<link>/<name>` |", "| `POST /console/api/start_link_upload` | Whoever holds the upload link | no |"},
 	}
 	// The operations at the level of the server answer at the API of the
 	// console of the server only. See docs/adr/0058-a-console-for-the-server.md.

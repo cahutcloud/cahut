@@ -352,6 +352,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		redirectToConsole(w, r)
 	case p == strings.TrimSuffix(ServerPath, "/"):
 		http.Redirect(w, r, ServerPath, http.StatusMovedPermanently)
+	case strings.HasPrefix(p, library.LinkPrefix):
+		s.receiveFile(w, r)
 	case !servedWhileSuspended(p) && s.serveSuspended(w, r):
 	default:
 		s.mux.ServeHTTP(w, r)

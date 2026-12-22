@@ -12,6 +12,7 @@ import (
 	"cahut.cloud/internal/library"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/server"
+	"cahut.cloud/internal/settings"
 	"cahut.cloud/internal/web"
 )
 
@@ -58,13 +59,18 @@ func apiPage(s sample) page {
 	m.block("The files of the library of a Room come in parts. " + code("start_upload") + " takes the name and the size of a file, with a session, " +
 		"and returns the secret of an upload. Whoever holds the secret sends the bytes in order, without a session, then calls " +
 		code("finish_upload") + ", which puts the file in the library, or " + code("cancel_upload") + ".")
+	m.block(fmt.Sprintf("An AI that may write gets an upload link from %s, for %d minutes. Whoever holds it sends up to %d files and %s to its Room, without a session: "+
+		"%s starts each as %s does, and the rest is the same. An AI with a shell sends a whole file in one request, which answers in plain text.",
+		code("list_files"), int(library.LinkTTL.Minutes()), library.LinkFiles, settings.Bytes(library.LinkBytes), code("start_link_upload"), code("start_upload")))
+	m.code("bash", `curl -T team.jpg https://cahut.example.com`+library.LinkPrefix+`<link>/`)
 	m.table([]string{"Route", "What it does"}, [][]string{
 		{code("PUT " + web.UploadPartPath + "<upload>?offset=<n>"), "Adds the body of the request to the file, from the byte " + code("n") +
 			", which is how many the Cahut received"},
 		{code("GET " + web.UploadPartPath + "<upload>"), "Says how many bytes the Cahut received, to go on after a cut"},
 		{code("PUT " + web.UploadPartPath + "<upload>/thumbnail"), "Gives the first image of a video, a JPEG of 512 KiB at most"},
+		{code("PUT " + library.LinkPrefix + "<link>/<name>"), "Sends a whole file through an upload link. A file that stops before its end leaves nothing"},
 	})
-	m.block(fmt.Sprintf("Each answers %s, with %s and %s when it fails. A part has the size that suits its sender, %s as %s advises, and as long as it takes: "+
+	m.block(fmt.Sprintf("The first three answer %s, with %s and %s when they fail. A part has the size that suits its sender, %s as %s advises, and as long as it takes: "+
 		"the server cuts it once no byte came for %d seconds, and keeps what arrived. "+
 		"It answers %s to a part that starts elsewhere than where the upload stands, or that comes during another one, and %s when it stops: go on from %s. "+
 		"An upload left unfinished is erased after %d hours.",
@@ -187,8 +193,8 @@ func apiRows(prefix string, ops []operation.Info) [][]string {
 
 // visitors says who calls op without a session.
 func visitors(op operation.Info) string {
-	if op.PerFile {
-		return "Whoever holds the upload"
+	if op.Secret != "" {
+		return "Whoever holds " + op.Secret
 	}
 	return "Anyone, to sign in"
 }

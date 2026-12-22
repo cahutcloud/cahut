@@ -100,9 +100,12 @@ function passes(err: unknown): boolean {
 	return !err.code && (err.status >= 500 || err.status === 400 || err.status === 408 || err.status === 409);
 }
 
+/** The refusals of a file that will never go where it was to go. */
+const never = ["file_empty", "file_too_large", "upload_link_ended", "upload_link_full"];
+
 /** Whether a file will never go, whatever its person does: 413 is what a proxy says of a part that is too large for it. */
 function hopeless(err: unknown): boolean {
-	return err instanceof Unreadable || (err instanceof ApiError && (err.code === "file_empty" || err.code === "file_too_large" || err.status === 413));
+	return err instanceof Unreadable || (err instanceof ApiError && (never.includes(err.code ?? "") || err.status === 413));
 }
 
 /** Waits for an answer, for so long at most, and no longer once signal says to stop. */

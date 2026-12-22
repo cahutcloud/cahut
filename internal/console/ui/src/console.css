@@ -21,6 +21,18 @@
 .auth__card img {
 	display: block;
 }
+/* A page that grows as its files go: it stays where it is. */
+.auth--top {
+	align-content: start;
+}
+.auth__card--wide {
+	width: min(100%, 560px);
+}
+@media (max-width: 480px) {
+	.auth__card--wide {
+		padding: var(--space-6) var(--space-4);
+	}
+}
 /* On a page of the server, its mark beside the logo. */
 .auth__brand {
 	display: flex;
@@ -37,6 +49,14 @@
 .auth__head {
 	display: grid;
 	gap: var(--space-2);
+}
+.auth__head > * {
+	min-width: 0;
+}
+/* The name of an AI, or the title of a Room, may be one long word. */
+.auth__head,
+.auth__card > p {
+	overflow-wrap: anywhere;
 }
 .auth__head p {
 	margin: 0;
@@ -2594,6 +2614,11 @@ select.c-input {
 	border-radius: var(--radius-lg);
 	background: var(--color-surface);
 }
+/* The card of the page is their frame. */
+.auth__card .sendings {
+	padding: 0;
+	border: 0;
+}
 .sendings > p {
 	margin: 0;
 }
@@ -2603,15 +2628,24 @@ select.c-input {
 }
 .sendings__head {
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--space-1) var(--space-3);
+	gap: var(--space-3);
+}
+/* The count goes under its title before the button leaves their side. */
+.sendings__said {
+	display: flex;
+	flex: 1;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 var(--space-3);
+}
+.sendings__head .c-btn {
+	flex: none;
 }
 .sendings__title {
 	font-weight: 600;
 }
 .sendings__count {
-	flex: 1;
 	font-variant-numeric: tabular-nums;
 }
 .sendings__list {

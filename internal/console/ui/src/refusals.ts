@@ -206,6 +206,9 @@ const said = words<Sentences>({
 			`You and your AIs made ${plural(v.made, "share link", "share links")} in the last 24 hours, and ${v.limit} is the most: make the rest later.`,
 		too_many_sign_ins_at_once: "Too many sign-ins at once: try again in a few seconds.",
 		upload_ended: "This upload is over: it was canceled, it was left for too long, or the file it would replace was deleted. Send the file again.",
+		upload_link_ended: "This link no longer works: ask the person or the AI that gave it to you for a new one.",
+		upload_link_full: "This link takes 200 files and 2 GB in all, and this file goes beyond: ask the person or the AI that gave it to you for a new one.",
+		upload_link_no_room: "There is no room left for this file where it goes. The members of its Room can make some, from the console.",
 		window_name_invalid: (v) =>
 			`"${v.name}" cannot be the name of a Window: use 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or a digit.`,
 		window_author_only: (v) => `Only the author of this Window, ${v.author}, can keep it for themself.`,
@@ -356,6 +359,10 @@ const said = words<Sentences>({
 		too_many_sign_ins_at_once: "Trop de connexions en même temps : réessayez dans quelques secondes.",
 		upload_ended:
 			"Cet envoi a pris fin : il a été annulé, il est resté trop longtemps en attente, ou le fichier qu'il devait remplacer a été supprimé. Envoyez de nouveau le fichier.",
+		upload_link_ended: "Ce lien ne fonctionne plus : demandez-en un nouveau à la personne ou à l'IA qui vous l'a donné.",
+		upload_link_full:
+			"Ce lien accepte 200 fichiers et 2 Go en tout, et ce fichier va au-delà : demandez-en un nouveau à la personne ou à l'IA qui vous l'a donné.",
+		upload_link_no_room: "Il n'y a plus de place pour ce fichier là où il va. Les membres de sa Room peuvent en faire, depuis la console.",
 		window_name_invalid: (v) =>
 			`« ${v.name} » ne peut pas être le nom d'une Window : utilisez de 1 à 63 lettres minuscules, chiffres et tirets, en commençant et en finissant par une lettre ou un chiffre.`,
 		window_author_only: (v) => `Seule la personne qui a publié cette Window, ${v.author}, peut la garder pour elle.`,

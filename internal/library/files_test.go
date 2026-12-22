@@ -167,6 +167,30 @@ func TestNamesFromMacOS(t *testing.T) {
 	}
 }
 
+// TestScreenshotFromMacOS finds a screenshot, whose name has a narrow space
+// that nobody types, by each writing of its name.
+func TestScreenshotFromMacOS(t *testing.T) {
+	f := setup(t)
+	const typed = "olivier/Screenshot 2026-12-22 at 6.04.12 PM.png"
+	narrow := strings.Replace(typed, " PM", "\u202FPM", 1)
+	added := f.add(t, f.olivier, "", strings.TrimPrefix(narrow, "olivier/"), "photo")
+	if added.File.File != typed {
+		t.Errorf("finish_upload = %q, want %q", added.File.File, typed)
+	}
+	for _, ref := range []string{typed, narrow, strings.ReplaceAll(typed, " ", "\u00A0")} {
+		if _, err := f.found(f.olivier, ref); err != nil {
+			t.Errorf("Find(%q): %v", ref, err)
+		}
+		if got := f.names(t, f.olivier, ListInput{Query: strings.TrimPrefix(ref, "olivier/")}); !slices.Equal(got, []string{typed}) {
+			t.Errorf("a search of %q finds %q", ref, got)
+		}
+	}
+	// It takes the place of the other writings.
+	if added := f.add(t, f.olivier, "", strings.TrimPrefix(typed, "olivier/"), "photo"); !strings.HasSuffix(added.File.File, " PM-2.png") {
+		t.Errorf("a file of the same name is %q", added.File.File)
+	}
+}
+
 // TestFind checks how a call names a file: by its Room and its name, which
 // may be the one it had on the computer of its person.
 func TestFind(t *testing.T) {

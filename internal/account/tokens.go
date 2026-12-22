@@ -226,3 +226,18 @@ func Verify(ctx context.Context, db *store.DB, token string, now time.Time) (Own
 		store.FormatTime(now), o.TokenID, store.FormatTime(now.Add(-time.Minute)))
 	return o, err
 }
+
+// MayWrite returns the name of the personal token of this id while its AI
+// may add files to the Rooms of its person, for an upload link that this AI
+// asked for: a personal token does all that its person may, until it is
+// revoked or they are disabled. It returns ErrInvalidToken otherwise. The
+// Rooms of the person are not looked at.
+func MayWrite(ctx context.Context, q RowQuerier, token int64) (client string, err error) {
+	err = q.QueryRowContext(ctx, `
+		SELECT t.name FROM tokens t JOIN users u ON u.id = t.user_id
+		WHERE t.id = ? AND t.revoked_at IS NULL AND u.disabled_at IS NULL`, token).Scan(&client)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrInvalidToken
+	}
+	return client, err
+}

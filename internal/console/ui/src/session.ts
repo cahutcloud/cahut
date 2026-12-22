@@ -27,6 +27,17 @@ export interface Held {
 // the key of the person.
 const keys = { person: "cahut.session", admin: "cahut.server-session" };
 
+// A browser may refuse its storage, and throws at each access. The console
+// still opens: a session then lasts as long as its page.
+
+function forget(key: string): void {
+	try {
+		localStorage.removeItem(key);
+	} catch {
+		// Nothing was kept there.
+	}
+}
+
 function read(key: string): Session | null {
 	try {
 		const s = JSON.parse(localStorage.getItem(key) ?? "null") as Session | null;
@@ -36,7 +47,7 @@ function read(key: string): Session | null {
 	} catch {
 		// A session that cannot be read is no session.
 	}
-	localStorage.removeItem(key);
+	forget(key);
 	return null;
 }
 
@@ -44,7 +55,7 @@ function read(key: string): Session | null {
 export function load(): Held {
 	const first = read(keys.person);
 	if (first?.kind === "admin") {
-		localStorage.removeItem(keys.person);
+		forget(keys.person);
 		save(first);
 		return { person: null, admin: first };
 	}
@@ -53,10 +64,14 @@ export function load(): Held {
 
 /** Keeps a session in the place of its kind. */
 export function save(s: Session): void {
-	localStorage.setItem(keys[s.kind], JSON.stringify(s));
+	try {
+		localStorage.setItem(keys[s.kind], JSON.stringify(s));
+	} catch {
+		// As above.
+	}
 }
 
 /** Forgets the session of a kind. */
 export function clear(kind: Session["kind"]): void {
-	localStorage.removeItem(keys[kind]);
+	forget(keys[kind]);
 }

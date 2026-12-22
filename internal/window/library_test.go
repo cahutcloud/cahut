@@ -658,6 +658,14 @@ func TestOneSourceForAFile(t *testing.T) {
 			t.Errorf("%s: %v, want %s", name, err, want)
 		}
 	}
+	// An AI that writes the bytes of a photo itself gets them wrong: it reads
+	// how to have the photo.
+	photo := File{Path: "a.jpg", Content: "/9j/4AAQSkZJRg…", Encoding: "base64"}
+	err := refuses(t, f, f.olivier, "publish_window", PublishInput{Title: "Q3", Kind: Site, Declaration: &Declaration{}, Files: []File{{Path: "index.html", Content: "x"}, photo}})
+	const want = `file "a.jpg": content is not valid base64; never write an image in base64: list_files with upload_link gives a link to send it`
+	if !errors.Is(err, operation.ErrInvalid) || !strings.HasSuffix(err.Error(), want) {
+		t.Errorf("a base64 that does not decode: %v, want %s", err, want)
+	}
 }
 
 // TestLogbookCountsLibraryFiles checks that the Logbook says how many files

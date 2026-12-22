@@ -131,15 +131,17 @@ type Op[In, Out any] struct {
 	// serve the session of a person in the console, such as previews. They
 	// are not offered to AIs.
 	PeopleOnly bool
-	// Visitors may call the operation before they sign in: it signs them in.
+	// Visitors may call the operation before they sign in: it signs them in,
+	// or they hold its Secret.
 	Visitors bool
-	// PerFile operations of Visitors are called once for each file that
-	// someone sends, by whoever holds the secret of its upload. The API
-	// limits them by address with the parts of the files, and not with the
-	// sign-ins. A call refused before Call.Identify named anyone leaves
-	// nothing in the Logbook: the secrets that someone makes up would fill
-	// it. See docs/adr/0067-a-library-of-files-in-each-room.md.
-	PerFile bool
+	// Secret names what a Visitor holds to call the operation, such as "the
+	// upload link", when they do not come to sign in. Such an operation is
+	// called for each file that someone sends: the API limits it by address
+	// with the parts of the files, and not with the sign-ins. A call refused
+	// before Call.Identify named anyone leaves nothing in the Logbook: the
+	// secrets that someone makes up would fill it. See
+	// docs/adr/0067-a-library-of-files-in-each-room.md.
+	Secret string
 	// LargeRequest operations take a larger call on the API of the console,
 	// such as import_skill, whose zip is 4 MiB at most. See
 	// docs/adr/0064-the-skills-of-a-cahut.md.
@@ -204,7 +206,7 @@ type Info struct {
 	InIndividual Level
 	PeopleOnly   bool
 	Visitors     bool
-	PerFile      bool
+	Secret       string
 	LargeRequest bool
 	KnockFirst   bool
 	KnocksWhen   string
@@ -298,8 +300,9 @@ func (c *Call) ReadBy(userID int64) {
 
 // Identify names who a Visitor's call concerns, such as the person who
 // signs in, so that the Logbook records the call under them: a Person, with
-// their id, or an Admin of the server. The handle may be empty, when nobody
-// has it. A call that Identify does not name is logged as a Person's.
+// their id, or an Admin of the server, or the AI whose upload link the
+// Visitor holds, with the id of its person. The handle may be empty, when
+// nobody has it. A call that Identify does not name is logged as a Person's.
 func (c *Call) Identify(kind ActorKind, userID int64, handle string) {
 	if c.Actor.Kind == Visitor {
 		c.as, c.Actor.UserID, c.Actor.Handle = kind, userID, handle
@@ -356,6 +359,19 @@ func (c *Call) OnFailure(fn func()) {
 	c.onFailure = append(c.onFailure, fn)
 }
 
+// Picture is an image that an answer shows beside its JSON.
+type Picture struct {
+	Name string // that of what it shows, which people choose: it is data
+	Type string // such as image/jpeg
+	Data []byte
+}
+
+// Pictured is an output with pictures. MCP gives them to the AI that called;
+// the API of the console does not, for it has addresses that show them.
+type Pictured interface {
+	Pictures() []Picture
+}
+
 // Errors that tell the caller what went wrong. Adapters show their messages
 // to the caller; any other error is internal.
 var (
@@ -398,6 +414,14 @@ func LogAs(err error, logged string) error {
 		return nil
 	}
 	return loggedAs{error: err, logged: logged}
+}
+
+// Logged returns the message of err that the Logbook keeps.
+func Logged(err error) string {
+	if l, ok := errors.AsType[loggedAs](err); ok {
+		return l.logged
+	}
+	return err.Error()
 }
 
 // Public reports whether the message of err may be shown to the caller.
@@ -547,7 +571,7 @@ func (op *Op[In, Out]) info() Info {
 		InIndividual:   op.InIndividual,
 		PeopleOnly:     op.PeopleOnly,
 		Visitors:       op.Visitors,
-		PerFile:        op.PerFile,
+		Secret:         op.Secret,
 		LargeRequest:   op.LargeRequest,
 		KnockFirst:     op.KnockFirst,
 		KnocksWhen:     op.KnocksWhen,
@@ -697,7 +721,7 @@ func (r *Registry) transact(ctx context.Context, db *sql.DB, info Info, c *Call,
 // fail logs a refused or failed call, outside any transaction of the call,
 // and returns err.
 func (r *Registry) fail(ctx context.Context, info Info, c *Call, logged bool, err error) error {
-	if !logged || info.PerFile && c.Actor.Kind == Visitor && c.as == "" {
+	if !logged || info.Secret != "" && c.Actor.Kind == Visitor && c.as == "" {
 		return err
 	}
 	if lerr := logbook.Write(ctx, r.db.Write, r.entry(info, c, err)); lerr != nil {
@@ -742,10 +766,7 @@ func (r *Registry) entry(info Info, c *Call, err error) logbook.Entry {
 		if errors.Is(err, ErrForbidden) || errors.Is(err, ErrApprovalRequired) || errors.Is(err, ErrTooMany) {
 			e.Outcome = logbook.Refused
 		}
-		e.Error = err.Error()
-		if l, ok := errors.AsType[loggedAs](err); ok {
-			e.Error = l.logged
-		}
+		e.Error = Logged(err)
 	}
 	return e
 }

@@ -20,7 +20,7 @@ import { kindOfRoom, RoomTabs } from "./rooms";
 const t = words({
 	en: {
 		files: "Files",
-		ais: "Your AIs see the names of these files, and can place them in Windows. The thumbnails that an AI asks for go to the company that runs it.",
+		ais: "Your AIs see the names of these files, and small previews of the photos they ask for, which go to the company that runs them.",
 		notInRoom: "You are not in this Room. As an administrator, you manage its people, not its files.",
 		search: "Search the files by name",
 		searchShort: "Search",
@@ -55,7 +55,7 @@ const t = words({
 	},
 	fr: {
 		files: "Fichiers",
-		ais: "Vos IA voient les noms de ces fichiers, et peuvent les placer dans des Windows. Les vignettes qu'une IA demande vont à l'entreprise qui la fait tourner.",
+		ais: "Vos IA voient les noms de ces fichiers, et de petits aperçus des photos qu'elles demandent : ces aperçus vont à l'entreprise qui fait tourner l'IA.",
 		notInRoom: "Vous n'êtes pas dans cette Room. En tant qu'administrateur, vous gérez ses personnes, pas ses fichiers.",
 		search: "Chercher un fichier par son nom",
 		searchShort: "Chercher",

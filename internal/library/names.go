@@ -54,8 +54,11 @@ func clean(name string) string {
 			return '-'
 		case r == joiner || r == nonJoiner:
 			return r
-		case unicode.In(r, unicode.Zl, unicode.Zp):
-			return ' ' // the ends of lines and paragraphs
+		case unicode.In(r, unicode.Z):
+			// The one that people and AIs type, for every space, and for the
+			// ends of lines and paragraphs: macOS writes a narrow one before
+			// the PM of its screenshots, and nobody would find them.
+			return ' '
 		case unicode.Is(unicode.Prepended_Concatenation_Mark, r):
 			return r // the marks that enclose Arabic numbers, which show
 		case unicode.In(r, unicode.Cc, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point):
