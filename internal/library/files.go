@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -49,9 +50,10 @@ type ListInput struct {
 
 // List is the output of list_files.
 type List struct {
-	Files []File `json:"files"`
-	Total int    `json:"total" jsonschema:"how many files the library holds, or the query finds, those beyond the limit included"`
-	Size  int64  `json:"size" jsonschema:"what these files weigh together, in bytes, those beyond the limit included"`
+	Files []File   `json:"files"`
+	Total int      `json:"total" jsonschema:"how many files the library holds, or the query finds, those beyond the limit included"`
+	Size  int64    `json:"size" jsonschema:"what these files weigh together, in bytes, those beyond the limit included"`
+	Notes []string `json:"notes,omitempty" jsonschema:"what to know of the files listed before you place them"`
 }
 
 // RenameFileInput is the input of rename_file.
@@ -77,9 +79,8 @@ func (s *Service) registerFiles(r *operation.Registry) {
 	operation.Register(r, &operation.Op[ListInput, List]{
 		Name:        "list_files",
 		Title:       "List the files of a Room",
-		Description: "List the photos, videos, PDFs and other files that people sent to a Room of this Cahut, the latest first.",
+		Description: "List the photos, videos, PDFs and other files that people sent to a Room of this Cahut, the latest first, to place in Windows with from_file.",
 		ReadOnly:    true,
-		PeopleOnly:  true,
 		Run:         s.list,
 	})
 	operation.Register(r, &operation.Op[RenameFileInput, File]{
@@ -216,6 +217,7 @@ func (s *Service) list(ctx context.Context, c *operation.Call, in ListInput) (Li
 	for i, id := range ids {
 		list.Files[i].Windows = windows[id]
 	}
+	list.Notes = notesOn(list.Files)
 	detail := fmt.Sprintf("%d files", len(list.Files))
 	if len(words) > 0 {
 		detail = fmt.Sprintf("query %q; %s", strings.TrimSpace(in.Query), detail)
@@ -253,6 +255,26 @@ func search(ctx context.Context, tx *sql.Tx, a room.Access, words []string, limi
 		}
 	}
 	return list, ids, rows.Err()
+}
+
+// notesOn returns what an AI must know of files before it places them in a
+// Window, each note once.
+func notesOn(files []File) []string {
+	var notes []string
+	for _, note := range []struct {
+		text string
+		on   func(f File) bool
+	}{
+		{"Link to a PDF in a new tab: browsers do not show one inside a Window.", func(f File) bool { return f.Type == "application/pdf" }},
+		{"Most browsers do not show a HEIC photo: ask for a JPEG.", func(f File) bool { return f.Warning == warningHEIC }},
+		{"Many browsers do not play an HEVC video.", func(f File) bool { return f.Warning == warningHEVC }},
+		{"A file marked located may still say where it was taken: tell the user before others see it.", func(f File) bool { return f.Located }},
+	} {
+		if slices.ContainsFunc(files, note.on) {
+			notes = append(notes, note.text)
+		}
+	}
+	return notes
 }
 
 // wordsOf returns what a search for query looks for, anywhere in the names:

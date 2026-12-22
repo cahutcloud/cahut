@@ -166,7 +166,7 @@ func TestPublishOverMCP(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	if want := []string{"add_room_member", "change_window_data", "create_room", "create_share_link", "delete_room", "find_skills", "get_account", "get_cahut", "get_knock", "get_room", "get_skill", "get_window",
-		"invite_to_window", "list_invitations", "list_knocks", "list_logbook", "list_rooms", "list_users", "list_windows", "publish_window",
+		"invite_to_window", "list_files", "list_invitations", "list_knocks", "list_logbook", "list_rooms", "list_users", "list_windows", "publish_window",
 		"purge_window", "query_window_data", "remove_room_member", "rename_window", "restore_window", "retitle_window", "revoke_invitation", "revoke_share_link", "rollback_window",
 		"rollback_window_data", "set_ai_reach", "set_room_home",
 		"set_room_member_role", "set_window_access", "trash_window", "update_room", "update_window"}; !slices.Equal(names, want) {
@@ -430,7 +430,7 @@ func TestMCPToolsFollowTheRole(t *testing.T) {
 		}
 	}
 	want := []string{"add_room_member", "change_window_data", "create_room", "create_share_link", "create_user", "delete_room", "delete_user", "disable_user", "enable_user", "find_skills", "get_account", "get_cahut",
-		"get_knock", "get_room", "get_skill", "get_window", "invite_to_window", "list_invitations", "list_knocks", "list_logbook", "list_rooms",
+		"get_knock", "get_room", "get_skill", "get_window", "invite_to_window", "list_files", "list_invitations", "list_knocks", "list_logbook", "list_rooms",
 		"list_users", "list_windows", "publish_window", "purge_window", "query_window_data", "remove_room_member", "rename_window", "restore_window", "retitle_window", "revoke_invitation", "revoke_share_link",
 		"rollback_window", "rollback_window_data", "set_ai_reach", "set_room_home", "set_room_member_role", "set_user_email",
 		"set_user_role", "set_window_access", "trash_window", "update_room", "update_window"}
@@ -868,6 +868,19 @@ func TestInstructionsGiveOnlyWhatChanges(t *testing.T) {
 	for _, skills := range []bool{false, true} {
 		if head := instructionsFor(skills)[:2048]; !strings.Contains(head, "give update_window only what changes") {
 			t.Errorf("with skills %v, the first 2,048 characters of the instructions do not say it: %q", skills, head[1800:])
+		}
+	}
+}
+
+// TestInstructionsNameTheFilesOfTheUser checks that the instructions tell an
+// AI where the photos of the user are, within the 2,048 characters that
+// claude.ai keeps, whether the Cahut has skills or not: it would ask for
+// them in the conversation otherwise, where it can only look at them.
+func TestInstructionsNameTheFilesOfTheUser(t *testing.T) {
+	const want = "The files of the user, such as photos, are in their Rooms: list_files names them, and from_file places them."
+	for _, skills := range []bool{false, true} {
+		if head := instructionsFor(skills)[:2048]; !strings.Contains(head, want) {
+			t.Errorf("with skills %v, the first 2,048 characters of the instructions do not say it: %q", skills, head)
 		}
 	}
 }

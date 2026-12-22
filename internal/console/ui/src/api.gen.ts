@@ -954,6 +954,8 @@ export interface LibraryList {
   total: number;
   /** what these files weigh together, in bytes, those beyond the limit included */
   size: number;
+  /** what to know of the files listed before you place them */
+  notes?: string[];
 }
 
 export interface LibraryListInput {
@@ -2531,7 +2533,7 @@ export interface CahutOperations {
   invite_to_window: { input: InviteInput; output: Invited };
   /** List the AIs connected over OAuth, newest first, with the person each acts for, its scope and its Rooms. */
   list_connected_ais: { input: ListConnectedAIsInput; output: ConnectedAIs };
-  /** List the photos, videos, PDFs and other files that people sent to a Room of this Cahut, the latest first. */
+  /** List the photos, videos, PDFs and other files that people sent to a Room of this Cahut, the latest first, to place in Windows with from_file. */
   list_files: { input: LibraryListInput; output: LibraryList };
   /** List the invitations to a Window of this Cahut, the latest first: who got one, who invited, and whether it still stands. */
   list_invitations: { input: ListInvitationsInput; output: InvitationList };

@@ -140,26 +140,16 @@ func reads(t *testing.T, p string) string {
 	return string(b)
 }
 
-// shownTo returns the names of the Windows that show file, as who reads
-// them.
+// shownTo returns the names of the Windows that show file, as list_files
+// gives them to who.
 func (f *fixture) shownTo(t *testing.T, who operation.Actor, file string) []string {
 	t.Helper()
-	names, err := operation.Do(context.Background(), f.r, &operation.Op[struct{}, []string]{
-		Name:     "windows_of_a_file",
-		ReadOnly: true,
-		Run: func(ctx context.Context, c *operation.Call, _ struct{}) ([]string, error) {
-			found, err := library.Find(ctx, c, file)
-			if err != nil {
-				return nil, err
-			}
-			names, err := f.s.shown(ctx, c, []int64{found.ID})
-			return names[found.ID], err
-		},
-	}, who, struct{}{})
-	if err != nil {
-		t.Fatal(err)
+	room, name, _ := strings.Cut(file, "/")
+	files := do[library.List](t, f, who, "list_files", library.ListInput{Room: room, Query: name}).Files
+	if len(files) != 1 || files[0].File != file {
+		t.Fatalf("list_files gives %+v, want %s alone", files, file)
 	}
-	return names
+	return files[0].Windows
 }
 
 // limited returns the AI a when it reaches the Rooms rooms only.
@@ -201,11 +191,7 @@ func TestFilesNameOnlyWindowsInReach(t *testing.T) {
 		}
 	}
 
-	// list_files, and delete_file before it deletes, say so too.
-	listed := do[library.List](t, f, person(f.camille), "list_files", library.ListInput{Room: "marketing"}).Files
-	if len(listed) != 1 || !slices.Contains(listed[0].Windows, "marketing/plan") || len(listed[0].Windows) != 2 {
-		t.Errorf("list_files = %+v", listed)
-	}
+	// rename_file, and delete_file as it deletes, say so too.
 	renamed := do[library.File](t, f, person(f.camille), "rename_file", library.RenameFileInput{File: file, Name: "us.jpg"})
 	if len(renamed.Windows) != 2 {
 		t.Errorf("rename_file = %+v", renamed)
