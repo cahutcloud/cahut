@@ -10,12 +10,12 @@ import { useEffect, useState } from "preact/hooks";
 import { ApiError, explain, refused } from "./api";
 import type { Added, FinishInput, LibraryStarted } from "./api.gen";
 import { words } from "./i18n";
-import { firstFrame, lighten } from "./lighten";
+import { FirstLook, lighten } from "./lighten";
 import { say } from "./refusals";
 
 const t = words({
 	en: { unreadable: "Your browser can no longer read this file: it was moved, changed or deleted. Choose it again." },
-	fr: { unreadable: "Votre navigateur ne peut plus lire ce fichier : il a été déplacé, modifié ou supprimé. Choisissez-le à nouveau." },
+	fr: { unreadable: "Votre navigateur ne peut plus lire ce fichier : il a été déplacé, modifié ou supprimé. Choisissez-le de nouveau." },
 });
 
 /**
@@ -78,9 +78,16 @@ const partSilence = 30_000;
 const partPatience = 60_000;
 const askPatience = 10_000;
 
-/** How long the start of an upload may take, then its end, which reads a video of 500 MB whole. */
-const startPatience = 15_000;
-const finishPatience = 120_000;
+/**
+ * How long the start of an upload may take, longer at each try, for a slow
+ * answer would otherwise always come too late; then its end, which reads a
+ * video of 500 MB whole.
+ */
+const startPatience = [15_000, 30_000, 60_000];
+const finishPatience = [120_000];
+
+/** How many times the Cahut may fail to take the first image of a video, before the video goes without it. */
+const mostImageFailures = 3;
 
 /** A file that the browser no longer reads: trying again would not do. */
 class Unreadable extends Error {}
@@ -155,16 +162,16 @@ class Tries {
 	}
 
 	/**
-	 * Calls until an answer comes within patience: a call that the Cahut finds
-	 * wrong stays wrong. late gets an answer that comes when nobody waits for
-	 * it any more.
+	 * Calls until an answer comes within its patience, which is that of each
+	 * try, then the last one: a call that the Cahut finds wrong stays wrong.
+	 * late gets an answer that comes when nobody waits for it any more.
 	 */
-	async insist<T>(call: () => Promise<T>, patience: number, late?: (answer: T) => void): Promise<T> {
-		for (;;) {
+	async insist<T>(call: () => Promise<T>, patience: number[], late?: (answer: T) => void): Promise<T> {
+		for (let n = 0; ; n++) {
 			this.signal.throwIfAborted();
 			const answer = call();
 			try {
-				const got = await within(answer, patience, this.signal);
+				const got = await within(answer, patience[Math.min(n, patience.length - 1)], this.signal);
 				this.through();
 				return got;
 			} catch (err) {
@@ -225,6 +232,8 @@ interface Job {
 	readonly file: File;
 	readonly originals: boolean;
 	readonly replace?: string;
+	/** The first image of a video, which a second try of the file finds again. */
+	readonly look?: FirstLook;
 	readonly stop: AbortController;
 	/** The secret of its upload, while it is under way. */
 	upload?: string;
@@ -235,6 +244,8 @@ let lastKey = 0;
 /** The files that go to a target. */
 class Uploads {
 	list: Sending[] = [];
+	/** How many uploads had already ended when they were canceled: their file is in the library, and nobody heard it. */
+	missed = 0;
 	private readonly jobs = new Map<string, Job>();
 	private readonly queue: string[] = [];
 	private readonly followers = new Set<(list: Sending[]) => void>();
@@ -258,8 +269,7 @@ class Uploads {
 		if (files.length === 0) return;
 		const added = files.map((file): Sending => {
 			const key = String(++lastKey);
-			this.jobs.set(key, { file, originals, replace, stop: new AbortController() });
-			this.queue.push(key);
+			this.line(key, { file, originals, replace, look: isVideo(file) ? new FirstLook(file) : undefined, stop: new AbortController() });
 			return { key, name: file.name, size: file.size, sent: 0, given: file.size, state: "preparing", ...(replace && { replaces: replace }) };
 		});
 		// Once the files before have all arrived, these ones are counted apart.
@@ -280,9 +290,8 @@ class Uploads {
 		const job = this.jobs.get(key);
 		if (!job || this.list.find((s) => s.key === key)?.state !== "failed") return;
 		// Another job: the one that stopped may still wait for an answer.
-		this.jobs.set(key, { ...job, stop: new AbortController(), upload: undefined });
+		this.line(key, { ...job, stop: new AbortController(), upload: undefined });
 		this.show(key, { state: "preparing", name: job.file.name, size: job.file.size, sent: 0, error: undefined });
-		this.queue.push(key);
 		this.next();
 	};
 
@@ -297,6 +306,13 @@ class Uploads {
 		return going;
 	}
 
+	/** Has a file wait for its turn. The image of a video does not: a page that nobody sees any more may load none. */
+	private line(key: string, job: Job): void {
+		this.jobs.set(key, job);
+		this.queue.push(key);
+		job.look?.line(job.stop.signal);
+	}
+
 	private halt(key: string, job: Job): void {
 		const at = this.queue.indexOf(key);
 		if (at >= 0) this.queue.splice(at, 1);
@@ -306,7 +322,13 @@ class Uploads {
 
 	/** Has the Cahut erase what a file sent. When it does not hear it, it does so after a day. */
 	private drop(job: Job): void {
-		if (job.upload) this.target.cancel(job.upload).catch(() => undefined);
+		if (job.upload) {
+			this.target.cancel(job.upload).catch((err) => {
+				if (!(err instanceof ApiError) || err.code !== "upload_ended") return;
+				this.missed++;
+				this.tell([...this.list]);
+			});
+		}
 		job.upload = undefined;
 	}
 
@@ -339,8 +361,6 @@ class Uploads {
 			const { body, name } = originals ? { body: file, name: file.name } : await lighten(file);
 			if (signal.aborted) return;
 			this.show(key, { name, size: body.size });
-			// Read while the bytes go: it takes a moment, and nothing waits for it.
-			const frame = isVideo(file) ? firstFrame(file) : undefined;
 			const { upload, part_size } = await tries.insist(
 				() => this.target.start({ name, size: body.size, originals, ...(replace && { replace }) }),
 				startPatience,
@@ -355,7 +375,9 @@ class Uploads {
 			this.show(key, { state: "sending" });
 			await this.sendParts(key, body, upload, part_size, tries, signal);
 
-			const { jpeg, ...seen } = (await frame) ?? {};
+			// Its own at once, unless its turn came: a file at its end does not
+			// wait for the images of the others.
+			const { jpeg, ...seen } = (await job.look?.take()) ?? {};
 			if (jpeg) await this.sendFrame(key, upload, jpeg, tries, signal);
 			if (signal.aborted) return;
 			// Heard or not, an end that is asked twice gives the same file.
@@ -372,11 +394,12 @@ class Uploads {
 	/** Sends the first image of a video. A video without it is a video all the same. */
 	private async sendFrame(key: string, upload: string, jpeg: Blob, tries: Tries, signal: AbortSignal): Promise<void> {
 		try {
-			for (;;) {
+			for (let failures = 0; ; ) {
 				try {
 					await ask("PUT", `${partsOf(upload)}/thumbnail`, signal, jpeg);
 					break;
 				} catch (err) {
+					if (err instanceof ApiError && err.status >= 500 && ++failures >= mostImageFailures) throw err;
 					await tries.after(err);
 				}
 			}
@@ -456,6 +479,8 @@ const all = new WeakMap<Target, Uploads>();
  */
 export function useUploads(target: Target): {
 	list: Sending[];
+	/** Grows when a file may have entered the library unheard. */
+	missed: number;
 	/** Sends files, as they are when originals; replace names the one whose place the file takes. */
 	add(files: File[], originals: boolean, replace?: string): void;
 	/** Stops a file, or takes out of the list one that went or failed. */
@@ -474,5 +499,5 @@ export function useUploads(target: Target): {
 		setList(uploads.list);
 		return uploads.follow(setList);
 	}, [uploads]);
-	return { list: uploads.list, add, cancel, retry };
+	return { list: uploads.list, missed: uploads.missed, add, cancel, retry };
 }

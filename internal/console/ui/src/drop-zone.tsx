@@ -123,11 +123,12 @@ const shown = 4;
 
 /**
  * The zone, the choice of keeping the originals, and what goes. onAdded gets
- * each file as it enters the library. target stays the same object for as
- * long as its files matter: see useUploads.
+ * each file as it enters the library, and onMissed says that one may have
+ * entered it unheard. target stays the same object for as long as its files
+ * matter: see useUploads.
  */
-export function DropZone({ target, onAdded }: { target: Target; onAdded: (a: Added) => void }) {
-	const { list, add, cancel, retry } = useUploads(target);
+export function DropZone({ target, onAdded, onMissed }: { target: Target; onAdded: (a: Added) => void; onMissed?: () => void }) {
+	const { list, missed, add, cancel, retry } = useUploads(target);
 	const field = useRef<HTMLInputElement>(null);
 	const [originals, setOriginals] = useState(false);
 	const [over, setOver] = useState(false);
@@ -182,6 +183,12 @@ export function DropZone({ target, onAdded }: { target: Target; onAdded: (a: Add
 			onAdded(s.added);
 		}
 	}, [list]);
+	const known = useRef(missed);
+	useEffect(() => {
+		if (missed === known.current) return;
+		known.current = missed;
+		onMissed?.();
+	}, [missed]);
 
 	/** Takes files out of the list, and gives the focus of their button back to the zone. */
 	const remove = (files: Sending[]) => {

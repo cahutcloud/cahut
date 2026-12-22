@@ -115,6 +115,10 @@ export function explain(err: unknown): string {
 	if (said !== undefined) {
 		return said;
 	}
+	// What a proxy says when Cahut does not answer it, and Cahut as it stops.
+	if (err.status >= 502 && err.status <= 504) {
+		return t.noAnswer;
+	}
 	if (!err.message) {
 		return err.status === 413 ? t.tooLarge : t.stopped;
 	}

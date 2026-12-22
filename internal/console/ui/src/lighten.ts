@@ -14,6 +14,9 @@ const frameQuality = 0.8;
 /** How long a video may take to give its first image: some browsers never say that they cannot read one. */
 const framePatience = 8000;
 
+/** The same in a page that nobody sees: Chrome loads no video there, and the others need far less. */
+const unseenPatience = 1500;
+
 /** How long a browser may take to paint the image that it went to, then how long to leave one that does not say when it did. */
 const paintPatience = 1000;
 const paintPause = 250;
@@ -136,18 +139,33 @@ function painted(video: HTMLVideoElement): Promise<void> {
 	});
 }
 
+/** What a browser reads of a video: its first image, its size, and its duration in seconds. */
+interface Frame {
+	jpeg?: Blob;
+	width?: number;
+	height?: number;
+	duration?: number;
+}
+
 /**
- * Returns the first image of a video, its size and its duration in seconds,
- * or what the browser can read of them: nothing for a format that it does not
- * play, and no image rather than a black one.
+ * Returns the first image of a video, or what the browser can read of it:
+ * nothing for a format that it does not play, and no image rather than a
+ * black one.
  */
-export async function firstFrame(file: File): Promise<{ jpeg?: Blob; width?: number; height?: number; duration?: number }> {
+async function firstFrame(file: File): Promise<Frame> {
 	const video = document.createElement("video");
 	const address = URL.createObjectURL(file);
 	let timer = 0;
+	let leave = () => {};
 	const late = new Promise<never>((_, reject) => {
-		timer = window.setTimeout(() => reject(new Error("no image")), framePatience);
+		leave = () => reject(new Error("no image"));
 	});
+	const wait = () => {
+		clearTimeout(timer);
+		timer = window.setTimeout(leave, document.visibilityState === "hidden" ? unseenPatience : framePatience);
+	};
+	wait();
+	document.addEventListener("visibilitychange", wait);
 	const when = (event: string) =>
 		Promise.race([
 			late,
@@ -156,7 +174,7 @@ export async function firstFrame(file: File): Promise<{ jpeg?: Blob; width?: num
 				video.addEventListener("error", () => reject(new Error("not a video of this browser")), { once: true });
 			}),
 		]);
-	const read: Awaited<ReturnType<typeof firstFrame>> = {};
+	const read: Frame = {};
 	try {
 		// Muted and inline, or an iPhone reads nothing before a touch.
 		video.muted = true;
@@ -182,8 +200,38 @@ export async function firstFrame(file: File): Promise<{ jpeg?: Blob; width?: num
 		return read;
 	} finally {
 		clearTimeout(timer);
+		document.removeEventListener("visibilitychange", wait);
 		video.removeAttribute("src");
 		video.load(); // lets the file go
 		URL.revokeObjectURL(address);
+	}
+}
+
+let looks: Promise<unknown> = Promise.resolve();
+
+/**
+ * The first image of a video, taken once. It has a line of its own, beside
+ * that of the photos, and one video at a time in it.
+ */
+export class FirstLook {
+	private readonly file: File;
+	private taken?: Promise<Frame>;
+	constructor(file: File) {
+		this.file = file;
+	}
+
+	/** Takes it when its turn comes, unless signal stopped the file by then. */
+	line(signal: AbortSignal): void {
+		looks = looks.then(() => (signal.aborted ? undefined : this.take()));
+	}
+
+	/** Takes it now, whatever the line, unless it is there or on its way. */
+	take(): Promise<Frame> {
+		this.taken ??= firstFrame(this.file).then((frame) => {
+			// Nothing came of it in a page that nobody saw: another time may do.
+			if (frame.duration === undefined && !frame.width && document.visibilityState === "hidden") this.taken = undefined;
+			return frame;
+		});
+		return this.taken;
 	}
 }

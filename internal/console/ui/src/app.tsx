@@ -55,7 +55,7 @@ const t = words({
 		nothingHere: "Rien ici",
 		noPage: "Cette page n'existe pas.",
 		unsent: (n) =>
-			`Votre session s'est terminée avant la fin de l'envoi de ${n === 1 ? "ce fichier. Envoyez-le" : "ces fichiers. Envoyez-les"} à nouveau.`,
+			`Votre session s'est terminée avant la fin de l'envoi de ${n === 1 ? "ce fichier. Envoyez-le" : "ces fichiers. Envoyez-les"} de nouveau.`,
 	},
 });
 

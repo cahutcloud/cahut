@@ -215,7 +215,7 @@ export function FilesPage({ room }: { room: string }) {
 			{files !== null && (
 				<div class="library">
 					<h2 class="visually-hidden">{t.files}</h2>
-					<DropZone target={target} onAdded={arrive} />
+					<DropZone target={target} onAdded={arrive} onMissed={reload} />
 					<p class="c-small c-muted library__ais">{t.ais}</p>
 					{files && <Library files={files} target={target} onChange={change} onReload={reload} />}
 				</div>
