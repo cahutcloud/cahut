@@ -6,7 +6,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"time"
 )
 
 // The end of an upload cleans its file, and draws its thumbnail. That is
@@ -21,10 +20,6 @@ import (
 // longer than its row says, with nothing but zeros after what the library
 // keeps. The size of a file is that of its row: the limits count it, and
 // Open serves no more. Forget cuts the file a day later.
-
-// cutTimeout is how long the end of an upload waits to cut its file, while
-// something else holds the upload. After it, Forget does.
-const cutTimeout = 5 * time.Second
 
 // examined is what the end of an upload found in its file, for its
 // transaction.
@@ -53,16 +48,18 @@ func (s *Service) examine(ctx context.Context, u upload, f *os.File) (x examined
 	}
 	x = examined{media: m, thumbnail: m.Thumbnail != nil, size: size}
 	if x.thumbnail {
-		if err := s.writeThumbnail(u.uid, m.Thumbnail); err != nil {
-			return examined{}, false, err
-		}
+		err = s.writeThumbnail(u.uid, m.Thumbnail)
 		x.Thumbnail = nil
 	}
-	// What cancels an upload deletes its file, then its thumbnail: either
-	// the file is gone by now, or that one still finds this thumbnail.
+	// What cancels an upload deletes its file, then its thumbnail, even one
+	// that is being written: either the file is gone by now, or that one
+	// still finds this thumbnail.
 	if _, err := os.Stat(s.path(u.uid)); errors.Is(err, fs.ErrNotExist) {
 		s.remove(u.uid)
 		return examined{}, true, nil
+	}
+	if err != nil {
+		return examined{}, false, err
 	}
 	return x, false, errors.Join(f.Sync(), syncDir(s.dir))
 }
@@ -107,16 +104,15 @@ func (s *Service) writeThumbnail(uid string, jpeg []byte) error {
 // another end of it, which began before this one was committed, may still be
 // reading both, and one that begins after the cut reads that the upload
 // ended before it looks at the file.
+//
+// It does not wait for that other end, which may take long: the file is cut
+// once it is done. The limits count what the library keeps, so that what a
+// cut forgets would be more than they allow.
 func (s *Service) cut(u upload, size int64) {
-	ctx, done := context.WithTimeout(context.Background(), cutTimeout)
-	defer done()
-	release, err := s.writers.wait(ctx, u.hash)
-	if err != nil {
-		return
-	}
-	defer release()
-	if size < u.size {
-		_ = os.Truncate(s.path(u.uid), size)
-	}
-	_ = os.Remove(s.path(u.uid) + firstSuffix)
+	s.writers.after(u.hash, func() {
+		if size < u.size {
+			_ = os.Truncate(s.path(u.uid), size)
+		}
+		_ = os.Remove(s.path(u.uid) + firstSuffix)
+	})
 }

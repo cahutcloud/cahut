@@ -11,6 +11,7 @@ import (
 	"image/jpeg"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -335,10 +336,18 @@ func TestFinishTogether(t *testing.T) {
 }
 
 // TestCutWaitsForTheOtherEnd commits an end of an upload while another one
-// still reads its file: the file is cut after both, and they give the same
-// one.
+// still reads its file, and waits for the decoder. The first does not wait
+// for it, and the file is cut once the other is done with it, even when its
+// phone leaves.
 func TestCutWaitsForTheOtherEnd(t *testing.T) {
+	t.Run("which ends", func(t *testing.T) { cutAfterTheOther(t, false) })
+	t.Run("which leaves", func(t *testing.T) { cutAfterTheOther(t, true) })
+}
+
+func cutAfterTheOther(t *testing.T, leaves bool) {
 	f := setup(t)
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
 	photo := motion()
 	upload := f.whole(t, StartInput{Name: "plage.jpg"}, photo, nil)
 	path := f.where(t, upload)
@@ -361,26 +370,30 @@ func TestCutWaitsForTheOtherEnd(t *testing.T) {
 	<-examined
 	free := busy(t)
 	go func() {
-		added, err := f.finish(FinishInput{Upload: upload})
-		if err != nil {
-			t.Error(err)
+		args, _ := json.Marshal(FinishInput{Upload: upload})
+		out, err := f.r.Invoke(ctx, "finish_upload", holder, args)
+		if leaves != errors.Is(err, context.Canceled) || !leaves && err != nil {
+			t.Errorf("the other end gives %v", err)
 		}
+		added, _ := out.(Added)
 		second <- added
 	}()
 	f.waits(t, 1)
+	began := time.Now()
 	close(goOn)
-	for deadline := time.Now().Add(10 * time.Second); f.count(t, "SELECT count(*) FROM library_files") == 0; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the first end is not committed after 10 seconds")
-		}
+	a := <-first
+	if d := time.Since(began); d > 2*time.Second {
+		t.Errorf("the first end is answered after %v", d)
 	}
-	time.Sleep(50 * time.Millisecond)
 	if info, err := os.Stat(path); err != nil || info.Size() != int64(len(photo)) {
 		t.Errorf("under the other end, the file = %v, %v, want its %d bytes", info, err, len(photo))
 	}
-	free()
-	a, b := <-first, <-second
-	if a.File.File != b.File.File || a.Size != b.Size {
+	if leaves {
+		leave()
+	} else {
+		free()
+	}
+	if b := <-second; !leaves && (a.File.File != b.File.File || a.Size != b.Size) {
 		t.Errorf("the two ends give %+v and %+v", a.File, b.File)
 	}
 	if kept := f.holds(t, a.File.File); int64(len(kept)) != a.Size || len(kept) >= len(photo) || f.thumb(t, a.File.File) == nil {
@@ -514,6 +527,59 @@ func TestUploadGoesDuringItsEnd(t *testing.T) {
 	refused(t, <-ended, "upload_ended")
 	if left := f.onDisk(t); len(left) != 0 {
 		t.Errorf("left on the disk: %q", left)
+	}
+}
+
+// TestUploadGoesUnderItsThumbnail cancels an upload just as its end writes
+// its thumbnail: the end says that the upload is over, and nothing stays.
+func TestUploadGoesUnderItsThumbnail(t *testing.T) {
+	f := setup(t)
+	for range 20 {
+		upload := f.whole(t, StartInput{Name: "plage.jpg"}, motion(), nil)
+		path := f.where(t, upload)
+		ended := make(chan error, 1)
+		go func() {
+			_, err := f.finish(FinishInput{Upload: upload})
+			ended <- err
+		}()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+			if _, err := os.Stat(path + newSuffix); err == nil {
+				break
+			}
+		}
+		canceled := f.cancel(upload)
+		err := <-ended
+		if canceled != nil { // it came after the end
+			refused(t, canceled, "upload_ended")
+			if err != nil {
+				t.Errorf("finish_upload = %v", err)
+			}
+			continue
+		}
+		refused(t, err, "upload_ended")
+		if left, _ := filepath.Glob(path + "*"); len(left) != 0 {
+			t.Errorf("left on the disk: %q", left)
+		}
+	}
+}
+
+// TestThumbnailThatCannotBeWritten checks that an upload whose thumbnail the
+// disk refuses stays under way, and ends when it is asked again.
+func TestThumbnailThatCannotBeWritten(t *testing.T) {
+	f := setup(t)
+	upload := f.whole(t, StartInput{Name: "plage.jpg"}, motion(), nil)
+	inTheWay := f.where(t, upload) + newSuffix
+	if err := os.Mkdir(inTheWay, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.finish(FinishInput{Upload: upload}); err == nil {
+		t.Error("finish_upload says nothing of a thumbnail that it could not write")
+	}
+	if err := os.Remove(inTheWay); err != nil {
+		t.Fatal(err)
+	}
+	if added, thumb := f.finished(t, FinishInput{Upload: upload}); thumb == nil {
+		t.Errorf("the photo = %+v, without a thumbnail", added.File)
 	}
 }
 
