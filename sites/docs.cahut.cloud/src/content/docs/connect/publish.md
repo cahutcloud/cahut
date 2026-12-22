@@ -63,14 +63,14 @@ The AI gives the `url` to the user. The new Window opens to the members of its R
 
 - A path is relative, with `/` as separator, such as `img/logo.svg`, and at most 255 bytes long. No part of it starts with a dot.
 - Two paths cannot differ by case alone, and a path cannot be both a file and the folder of another file.
-- Text goes as it is, in UTF-8. Binary files, such as images and fonts, go in base64, with `"encoding": "base64"`.
+- Text goes as it is, in UTF-8. Binary files, such as images and fonts, go in base64, with `"encoding": "base64"`. An [update](#update-a-window) gives an image again only when it changes.
 - A Window holds at most 500 files and 32 MiB, once decoded.
 - Pages link their files with relative paths, such as `css/deck.css`. A path that starts with `/` points to the root of the Cahut, not to the Window, and finds none of its files there.
 - A folder opens on its own `index.html`, so a site can have pages such as `about/index.html`. Cahut lists no folder.
 
 ## The declaration
 
-Every publication declares what its pages do, and Cahut lets them do that and nothing more:
+A publication declares what its pages do, and Cahut lets them do that and nothing more. An update keeps that declaration, unless it [gives another](#the-declaration-of-an-update).
 
 | Field | What it holds |
 | --- | --- |
@@ -106,21 +106,90 @@ The answer also gives the Window's `id`, which never changes, and its `permanent
 
 ## After publishing
 
-`get_window` describes a Window, given its id, its address or `room/name`: its access, its two versions, its declaration, and its files, with their contents when asked. `list_windows` lists the Windows of the person's Rooms, or of one of them with `room`, most recently updated first; with `trashed`, it lists the trash.
+`get_window` describes a Window, given its id, its address or `room/name`: its access, its two versions, its declaration, and its files, each with its size and its type. `list_windows` lists the Windows of the person's Rooms, or of one of them with `room`, most recently updated first; with `trashed`, it lists the trash.
 
 ### Update a Window
 
-`update_window` publishes a new version at the same address. It takes the Window, all the files of the new version and their declaration, and optionally a new title:
+`update_window` publishes a new version at the same address. The AI gives only what changes, and every other file stays as it is. Here, the deck gets a new figure, a new color and a new chart:
 
 ```json
 {
   "window": "you/q3-review",
-  "declaration": { "scripts": false },
-  "files": [{ "path": "index.html", "content": "<!doctype html>..." }]
+  "edits": [
+    {
+      "path": "index.html",
+      "find": "<h2>Revenue grew 4%</h2>",
+      "replace": "<h2>Revenue grew 6%</h2>"
+    },
+    {
+      "path": "index.html",
+      "find": "img/chart.png",
+      "replace": "img/chart.svg"
+    },
+    {
+      "path": "css/deck.css",
+      "find": "#1d4ed8",
+      "replace": "#0f766e",
+      "all": true
+    }
+  ],
+  "files": [
+    { "path": "img/chart.svg", "content": "<svg ...>...</svg>" }
+  ],
+  "remove": ["img/chart.png"]
 }
 ```
 
-The version it replaces is kept. `rollback_window`, with the Window alone, goes back to it, and a second rollback returns. Publishing again with `publish_window` creates another Window, such as `q3-review-2`: to change a Window, update it. `update_window` also takes a new `description`, which an empty one removes.
+| Field | What it holds |
+| --- | --- |
+| `edits` | Optional: changes to the text of files that stay. See [Change text in a file](#change-text-in-a-file). |
+| `files` | Optional: files to add, or to replace whole, as for `publish_window`. |
+| `remove` | Optional: the paths of the files to take away. |
+| `declaration` | Optional: what the pages do, given whole. Without it, the declaration stays. |
+| `title`, `description` | Optional: a new title or description. An empty description removes it, and what is absent stays. |
+| `follows` | The [skills for every Window](/concepts/skills/#skills-for-every-window), when the Cahut has some, whatever the update changes. |
+
+- A call gives `files`, `edits`, `remove` or a `declaration`, one at least. To change a title, a description or tags alone, see [Retitle, describe and tag a Window](#retitle-describe-and-tag-a-window).
+- A file that the call does not name stays published at its address, even when no page links to it any more. To take it away, name it in `remove`.
+- A path goes in one list only.
+- The version that results is checked as a publication is: an `index.html`, 500 files and 32 MiB at most. When something is refused, nothing is published, and the Window stays as it was.
+
+The version it replaces is kept. `rollback_window`, with the Window alone, goes back to it, and a second rollback returns. An update always starts from the version that readers see, after a rollback too. Publishing again with `publish_window` creates another Window, such as `q3-review-2`: to change a Window, update it.
+
+### Read the files of a Window
+
+Before it edits a text that it did not write, an AI reads it. `get_window` with `paths` gives the content of the files named, and of no other:
+
+```json
+{ "window": "you/q3-review", "paths": ["index.html", "css/deck.css"] }
+```
+
+With `include_content` set to `true` in place of `paths`, it gives the content of every [text file](#change-text-in-a-file). The others, such as images and fonts, come with their size and their type alone. When `paths` names one of them, its content comes in base64.
+
+A call returns 4 MiB of contents at most. Beyond, it is refused, and the AI names fewer files. The content of a file larger than 4 MiB is never returned.
+
+### Change text in a file
+
+Each of the `edits` names a file by its `path`, the text to `find` in it, and the text that takes its place, `replace`:
+
+- `find` is exact text, not a pattern: case, spaces and line breaks count. The file holds it once, or the edit sets `all` to `true` and changes every occurrence.
+- Without `replace`, the text goes.
+- Edits apply in their order, each to what the ones before it left. Several may change one file.
+- An edit changes a text file in UTF-8, which Cahut knows by its extension: HTML, CSS, JavaScript, TypeScript, JSON, SVG, XML, Markdown, CSV, YAML, TOML, subtitles in `.vtt` or `.srt`, `.txt`, and the like. Any other file, such as an image, is given whole in `files`.
+- A call takes 500 edits at most. The files that they search add up to 256 MiB at most, each counted once for each of its edits. A page that changes in many places is better given whole in `files`.
+
+An edit that does not apply refuses the whole call: see [When an update is refused](#when-an-update-is-refused).
+
+### The declaration of an update
+
+Without a `declaration`, the new version keeps that of the current one: its scripts, its origins, its forms and its data. No migration runs, and the update does not wait for a person.
+
+When the pages start to load or call something new, the update gives a declaration:
+
+- It replaces the one before whole. `get_window` gives the one before, to start from: an origin that the new one leaves out is blocked.
+- When the Window keeps data, it gives again the `migrations` that ran, unchanged, and adds the new ones at the end. See [The data of Windows](/concepts/data/#what-the-declaration-says).
+- It may come alone: the files all stay.
+- An update that gives a public Window a new query, with which anyone changes or deletes what its readers wrote, [knocks first](/concepts/knock-first-and-logbook/#knock-first).
 
 ### Retitle, describe and tag a Window
 
@@ -192,3 +261,16 @@ invalid input: index.html is missing: it is the page that opens
 ```
 
 The AI can fix its call and try again. Failed calls go to the Logbook too.
+
+### When an update is refused
+
+A refused update publishes nothing, and the error says why. Edits are counted from 1, in the order of the call:
+
+- `edit 2: "css/deck.css" does not hold the text to find`. The text differs from that of the file, by a space perhaps, or an edit before this one changed it. Read the file with `get_window` and `paths`.
+- `edit 1: "index.html" holds the text to find 3 times: give more text around it, or set all`. Cahut does not guess which one. Give more text in `find`, so that the file holds it once, or set `all` to change them all.
+- `edit 1: the Window has no file "deck.css"`. The path is wrong, or the file is gone. `get_window` lists the files.
+- `edit 3: "img/chart.png" is not a text file: give it whole in files`. An edit changes text only.
+- `the Window has no file "img/old.png" to remove`. The file is gone already, or its path is wrong.
+- `"index.html" is in files and in edits: name it once`. Give the file whole with its changes made, or edit it.
+- `index.html is missing: it is the page that opens`. The call removes it. To replace it, give the new one in `files` alone.
+- `give files, edits, remove or a declaration; retitle_window changes a title, a description or tags`. The call holds nothing that makes a new version.

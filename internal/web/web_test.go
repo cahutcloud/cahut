@@ -861,6 +861,17 @@ func TestInstructionsPointToSkills(t *testing.T) {
 	}
 }
 
+// TestInstructionsGiveOnlyWhatChanges checks that the instructions tell an
+// AI to give an update only what changes (ADR 66), within the 2,048
+// characters that claude.ai keeps, whether the Cahut has skills or not.
+func TestInstructionsGiveOnlyWhatChanges(t *testing.T) {
+	for _, skills := range []bool{false, true} {
+		if head := instructionsFor(skills)[:2048]; !strings.Contains(head, "give update_window only what changes") {
+			t.Errorf("with skills %v, the first 2,048 characters of the instructions do not say it: %q", skills, head[1800:])
+		}
+	}
+}
+
 // The MCP server of a Cahut gives AI clients the app icon of Cahut, at the
 // origin of the Cahut, to show beside its connector. See
 // docs/adr/0040-the-icon-of-a-cahut.md.

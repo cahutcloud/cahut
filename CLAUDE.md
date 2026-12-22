@@ -170,6 +170,7 @@ internal/
   window/              Windows: publish, describe, list, files on disk
   skill/               Skills: their format and zip, the operations, the catalogue in find_skills, the gate of Windows and from_skill (ADR 64)
   windata/             The database of each Window: the workers that run its SQL, confined, and their pool (ADR 56)
+  mediatype/           The media type of a file from its name, the same on every server for common text files
   card/                The card of a Window, which the previews of its links show, drawn in Go (ADR 51)
   cahut/               Assembles a Cahut: its database, registry and operations
   server/              The server as a whole: its Cahuts and their domains, its administrators

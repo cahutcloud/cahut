@@ -24,9 +24,9 @@ A Window is HTML and its files: styles, scripts, images, fonts, and data files s
 
 - No code of a Window runs on the server: no PHP, Node.js or Python, no accounts of its own. A page computes what it needs in the browser of its reader. What its readers write, it keeps in the [data of its Window](/concepts/data/), a SQLite database that Cahut runs for it, through the queries that its declaration lists.
 - A site has as many pages as it needs, such as `about/index.html`, linked by relative paths.
-- The data of a dashboard lives in its files, or comes from an API that its page calls. To refresh it, the AI publishes a new version with `update_window`, at the same address.
+- The data of a dashboard lives in its files, or comes from an API that its page calls. To refresh it, the AI gives the new figures with `update_window`, at the same address, and the rest of the dashboard stays.
 - Whoever opens a Window can read every one of its files. Never put an API key, a password or a token in it.
-- Nothing edits a file of a Window in place. To change a Window, the AI publishes its new version, with all its files. Cahut keeps two versions, the current one and the one before, and goes back to it in one call.
+- To change a Window, the AI gives only what changes: a few words in a page, a file to add or replace, a file to take away. The other files stay, and the whole makes a new version. Cahut keeps two versions, the current one and the one before, and goes back to it in one call.
 
 Apps that run on the server are not part of Cahut today: [Where Cahut stands](/start/status/#what-comes-later) lists what comes later. See [Rooms and Windows](/concepts/rooms-and-windows/#windows) and [Publish a Window](/connect/publish/).
 
@@ -43,7 +43,7 @@ See [The sandbox](/concepts/rooms-and-windows/#the-sandbox).
 
 ## What a Window loads and calls
 
-With each version, the AI declares what its pages do: whether they run scripts, every origin they load anything from or call, and the origins their forms send to. Cahut holds the pages to that declaration.
+When it publishes a Window, the AI declares what its pages do: whether they run scripts, every origin they load anything from or call, and the origins their forms send to. An update keeps that declaration, or gives another. Cahut holds the pages to it.
 
 - An origin starts with `https://` or `wss://`, such as `https://cdn.jsdelivr.net`, and `https://*.example.com` covers the subdomains of `example.com`. Each list holds 20 origins at most.
 - The files of the Window need no declaration, nor do the `data:` and `blob:` URLs that its pages make.
@@ -61,6 +61,8 @@ See [What a Window declares](/concepts/rooms-and-windows/#what-a-window-declares
 | Files in a Window | 500 |
 | Size of a Window, its files decoded | 32 MiB |
 | Path of a file | 255 bytes |
+| Changes to the text of files in one update | 500, which search 256 MiB in all, the size of a file counted for each of its changes |
+| Contents of files that an AI reads in one call | 4 MiB |
 | Title of a Window or a Room | 200 bytes |
 | Description of a Window or a Room | 300 characters |
 | Tags of a Window | 10, each of 32 characters |
@@ -77,7 +79,7 @@ See [What a Window declares](/concepts/rooms-and-windows/#what-a-window-declares
 | Files of a skill | 100, and 4 MiB in all, 2 MiB each |
 | Skills for every Window | 3 |
 
-An AI publishes a Window in one call, with all its files: text as it is, and binary files, such as images, in base64, which makes them a third larger in the call. The 32 MiB count once decoded. A Cahut also refuses a publication that would leave less than 1 GiB free on the disk of its server, which all its Cahuts share.
+An AI publishes a Window in one call, with all its files: text as it is, and binary files, such as images, in base64, which makes them a third larger in the call. An update gives only the files that change, or the words that change in them. The 32 MiB count every file of the version, once decoded. A Cahut also refuses a publication or an update that would leave less than 1 GiB free on the disk of its server, which all its Cahuts share.
 
 ## The limits of a Cahut
 

@@ -43,7 +43,7 @@ Pages run with an opaque origin. `localStorage`, `sessionStorage`, IndexedDB and
 
 A poll, a contact form, a petition, a sign-up sheet or a tracker keeps what its readers write in the data of its Window: a SQLite database of its own, on the user's server. Give the declaration `data`:
 
-- `migrations`: the SQL that makes the tables, in order, each run once. A new version gives again those that ran, unchanged, and adds new ones at the end. They only add: tables, indexes, views, triggers, columns and rows.
+- `migrations`: the SQL that makes the tables, in order, each run once. An update that changes the declaration gives again those that ran, unchanged, and adds new ones at the end. They only add: tables, indexes, views, triggers, columns and rows.
 - `readable`: the tables, and of each the columns, that readers may read with a `SELECT` of their own. Every other column reads as `NULL`. Never list a private column, such as an e-mail address: anyone who opens the Window reads what is listed.
 - `queries`: the statements that the pages call by name, with `who` may call them: `anyone`, `people` signed in, or `members` of the Room. Parameters are named, such as `:name`. `:reader` comes from Cahut: the same value for one person or pass in this Window, `NULL` for a reader of a public Window. A query gives what readers may not read themselves, such as the totals of a vote.
 - `closes`, optional: when the queries that write stop.
@@ -59,14 +59,14 @@ The pages `POST` JSON, relative to the root of the Window: `.data/sql` with `{"s
 
 - Text files in UTF-8. Images, fonts and other binary files in base64, with `"encoding": "base64"`.
 - 500 files and 32 MiB at most. Compress images (WebP or JPEG, a few hundred kilobytes each), and size them for the screen.
-- To change a Window, `get_window` with its contents returns its files.
+- Before you edit a text that you did not write, read it: `get_window` with `paths` gives the content of the files you name, 4 MiB at most.
 
 ## Change, share, undo
 
 - When the user asks you to change a Window, or to make one that may be there already, search first: `list_windows` with `query` gives the Windows whose title, description, tags or pages hold some words, the best first, whatever their case and accents, each with an `excerpt` of its pages. Update the one you find rather than publish it again.
 - Each Window has an `id` that never changes. Name the Window by its id in later calls, as `window`, to find it whatever its name. Its `permanent_url`, `https://<domain>/-/w/<id>`, sends whoever may open it to its address: give it for a link that lasts.
 - Give each Window a `description` when you publish it: a sentence or two, 300 characters at most, that say what it is. Give it a few `tags` too, such as `q3` or `sales`, 10 at most: reuse those of the Windows that `list_windows` gives, so that one subject keeps one spelling, and find the Windows of a tag with `list_windows` and `tag`. `retitle_window` changes its title, its description, its tags or several, without a new version. `rename_window` changes its name in its address: the old address stops working at once, so ask the user first, and give them the permanent address.
-- `update_window` publishes a new version at the same address: give all its files again. `rollback_window` goes back to the previous one. `trash_window` and `restore_window` take a Window away and bring it back.
+- `update_window` publishes a new version at the same address. Give only what changes, since every other file stays, images included: `edits` for a few words in a page (`find` is exact text, which the file holds once, or set `all`), `files` for a new file or one to replace whole, `remove` for a file that goes, and no `declaration` unless it changes, then whole. `rollback_window` goes back to the previous version. `trash_window` and `restore_window` take a Window away and bring it back.
 - A Window opens to the members of its Room. `set_window_access` opens it to everyone signed in to the Cahut (`internal`), to anyone with its Key (`key`: Cahut draws one and returns it once, give it to the user), or to anyone (`public`), until an optional date.
 - A Window that the user keeps for themself, such as a draft in a team Room, opens to them alone: publish it with `access` `author`, or `set_window_access` to `author` if they published it. Nobody else in the Room sees it, nor their AIs. `set_window_access` to `room` shares it with the Room.
 - `create_share_link` gives a link that opens a Window to whoever holds it, without an account or a Key, besides its access: for 7 days, or until an end within 30 days, and to a number of readers only if the user asks. It returns the link once: give it to the user. `get_window` lists the links of a Window, and `revoke_share_link` takes one back. A public Window needs none: give its permanent address.

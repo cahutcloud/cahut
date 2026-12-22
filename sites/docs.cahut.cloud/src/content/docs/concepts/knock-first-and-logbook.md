@@ -27,7 +27,7 @@ When an AI calls such an operation, the call does not run. Cahut checks it as if
 The link opens the Knock in the console, where you sign in if you need to. It says which AI asks, what it asks in plain words, the details of the call, and when it expires. **Approve** runs the call, as the AI asked it, and shows you what it gave back that you need, such as the link where a new person chooses their password. **Decline** drops it. The AI learns the outcome with [`get_knock`](/reference/mcp-tools/#get_knock).
 
 - Only the person the AI acts for answers its Knocks: not another person, not an administrator, and never an AI.
-- Cahut checks the call again when you approve it, as things stand then. A Knock may still fail, if the Window is gone or the AI lost a Room: it says why, and nothing changes.
+- Cahut checks the call again when you approve it, as things stand then. A Knock may still fail, if the Window or the text it edits is gone, or the AI lost a Room: it says why, and nothing changes.
 - A Knock that nobody answers expires after 24 hours. A Knock whose AI lost its access before an answer is canceled: its token was revoked, its connection ended, or its person was disabled.
 - The same call, made again while its Knock waits, gets the same Knock. An AI has at most 20 Knocks waiting.
 - **Knocks**, in the console's navigation, counts those that wait for you, and so does the title of the console's tab. When the Cahut [sends e-mail](/admin/mail/) and your account has an address, a new Knock reaches you there too, with its link, what it asks and when it expires.
@@ -60,7 +60,7 @@ Each Cahut has a Logbook, and the server has one for its own operations. An entr
 | `TARGET` | What the operation acted on, such as `you/q3-review` |
 | `OUTCOME` | `ok`, `knocked`, `refused` or `failed`, with the error |
 
-An entry also keeps a detail, such as the kind, title, number of files and size of a published Window.
+An entry also keeps a detail, such as the kind, title, number of files and size of a published Window, or how many files an update wrote, edited, removed and kept.
 
 What goes to the Logbook:
 
