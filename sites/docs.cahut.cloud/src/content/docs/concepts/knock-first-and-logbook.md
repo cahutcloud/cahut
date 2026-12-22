@@ -41,7 +41,7 @@ These operations knock first when an AI calls them:
 | `change_window_data`, to remove or rename a table, a column, an index, a view or a trigger | The pages that use it would break, and going back to the copy loses what readers wrote since |
 | `purge_window` | It deletes a Window in the trash for good |
 | `delete_room` | It deletes a team Room for good, with its Windows and its library |
-| `delete_user` | It deletes a person for good, with their personal Room, the team Rooms they alone own, and the Windows of these Rooms |
+| `delete_user` | It deletes a person for good, with their personal Room, the team Rooms they alone own, and the Windows and files of these Rooms |
 | `create_user`, `set_user_role`, `disable_user`, `enable_user` | They change who acts in the Cahut |
 | `set_user_email` | It decides where the links of a person go |
 | `add_room_member`, `set_room_member_role`, `remove_room_member` | They change who opens and publishes in a Room |
@@ -60,7 +60,7 @@ Each Cahut has a Logbook, and the server has one for its own operations. An entr
 | `TIME` | When the call started |
 | `OPERATION` | The operation, such as `publish_window` |
 | `WHO` | `admin`, a person, or an AI: the name of its token and its software, for the person it acts for |
-| `VIA` | The way in: `mcp` for AIs, `api` for the console, `cli` for the command line |
+| `VIA` | The way in: `mcp` for AIs, `api` for the console, `cli` for the command line, `web` for the pages that readers open and for a file sent with `curl` |
 | `TARGET` | What the operation acted on, such as `you/q3-review` |
 | `OUTCOME` | `ok`, `knocked`, `refused` or `failed`, with the error |
 

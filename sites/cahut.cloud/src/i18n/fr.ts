@@ -259,7 +259,7 @@ const fr: Dictionary = {
 			},
 			{
 				title: 'Les données restent chez vous',
-				text: 'Tout vit sur votre serveur. Les sauvegardes ne partent que vers le stockage externe que vous choisissez.',
+				text: "Tout vit sur votre serveur. Ce qu'une IA lit part chez l'entreprise qui la fait tourner. Les sauvegardes ne partent que vers le stockage externe que vous choisissez.",
 			},
 			{
 				title: 'Isolation',
@@ -304,7 +304,7 @@ const fr: Dictionary = {
 	features: {
 		label: 'Fonctionnalités',
 		title: 'Ce qui sort au lancement',
-		lead: "Le périmètre complet sort au lancement, sans version d'essai réduite. Aujourd'hui, la première version fonctionne : elle s'installe sur un serveur, connecte Claude et ChatGPT, publie et partage documents, présentations, tableaux de bord et sites, garde ce qu'écrivent leurs lecteurs, les retrouve par tag ou par mot, réunit une équipe dans des Rooms, et donne à chaque IA les skills de l'équipe. Les applis, les commentaires, l'export, l'authentification unique et les sauvegardes sont la cible.",
+		lead: "Le périmètre complet sort au lancement, sans version d'essai réduite. Aujourd'hui, la première version fonctionne : elle s'installe sur un serveur, connecte Claude et ChatGPT, reçoit vos photos, vidéos et PDF, publie et partage documents, présentations, tableaux de bord et sites, garde ce qu'écrivent leurs lecteurs, les retrouve par tag ou par mot, réunit une équipe dans des Rooms, et donne à chaque IA les skills de l'équipe. Les applis, les commentaires, l'export, l'authentification unique et les sauvegardes sont la cible.",
 		groups: [
 			{
 				title: 'Publier',

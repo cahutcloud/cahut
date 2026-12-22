@@ -116,7 +116,7 @@ These are decided and should hold in every design and every line of code:
 - **Bounded operations.** AIs act through typed operations (publish a page, create a database, share a link), over MCP or forced-command SSH. Never a free shell.
 - **Knock first.** What can be undone, the AI does alone. What cannot (permanent deletion, making a Window public, adding a person, changing permissions, erasing backups) waits for a human to approve it in the console, with a notification and an expiry.
 - **Everything is logged.** Every action records which AI, on whose behalf, what it did and with what result.
-- **One API.** The web console uses the same API as the AIs: no capability is reserved for it.
+- **One API.** The web console uses the same API as the AIs. An operation kept for people is an exception that an ADR states, such as deleting a file of a library ([ADR 67](docs/adr/0067-a-library-of-files-in-each-room.md)).
 - **No AI on the server.** The AIs stay outside and connect over MCP.
 - **One server, one or more Cahuts**, on a standard AlmaLinux or Ubuntu. Each Cahut has its own domain, people and database, and shares nothing else with the others ([ADR 8](docs/adr/0008-several-cahuts-per-server.md)). Data stays on that server; backups go only to the external S3 or SFTP storage the admin chooses.
 - **Isolation.** Every file of a Window is served in a CSP sandbox ([ADR 10](docs/adr/0010-windows-in-a-csp-sandbox.md)): its scripts cannot read other Windows, the console or the reader's session. Each app runs in an unprivileged container with resource limits.

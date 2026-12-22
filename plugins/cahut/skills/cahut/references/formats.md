@@ -8,7 +8,6 @@ What makes a good Window of each kind. The look is the user's choice, or that of
 - The fonts of the system (`system-ui`, `Georgia`) need no file. A font of the brand goes among the files, in WOFF2, with an `@font-face` rule, and only when its license allows it.
 - Text that reads: body text at 4.5:1 against its background at least, headings and links in the color that the user asks for.
 - `<meta name="viewport" content="width=device-width, initial-scale=1">`, and a layout that holds from a phone to a large screen.
-
 - Photos come from the library of the user. Look at each one in small before you write its caption and its `alt` text, give it its `width` and `height` so that the page does not jump, and `loading="lazy"` below the first screen.
 
 ## Document

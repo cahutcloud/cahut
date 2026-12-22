@@ -148,7 +148,7 @@ location / {
 ```
 
 - nginx refuses a request of more than 1 MB by default, with the status `413`. The console then says that a server between you and Cahut takes nothing this large, and trying again changes nothing.
-- Such a proxy cannot send the PROXY protocol. Cahut then sees every client at the address of the proxy, and its limits by address count them all together: leave TLS to Cahut when you can.
+- nginx does not send the PROXY protocol from a `location`. Some other proxies can, over HTTPS too: turn it on there, and have Cahut trust the proxy with `CAHUT_HTTPS_PROXY_PROTOCOL`, as above. Without it, Cahut sees every client at the address of the proxy, and its limits by address count them all together: leave TLS to Cahut then.
 
 ## Logs
 

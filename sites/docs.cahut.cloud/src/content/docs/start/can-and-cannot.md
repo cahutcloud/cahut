@@ -15,7 +15,7 @@ Cahut hosts what your AIs make, as Windows: pages that open by link, on your ser
 | Load libraries and fonts, and call APIs, from the origins that the Window declares | Load or call an origin that it did not declare |
 | Send a form to a service that the Window declares, or keep its answers in the data of the Window | Read who a reader of a public Window is |
 | Publish up to 500 files and 32 MiB in a Window | Publish or edit a Window in the console: Windows come from AIs |
-| Send photos, videos and PDFs of up to 500 MB to a Room, for your AI to place in a Window | Show a PDF inside a page, or have Cahut convert a video |
+| Send photos, videos and PDFs of up to 500 MB to a Room, for your AI to place in a Window | Have Cahut convert a video, or count on a PDF to show inside a page |
 | Let your AI publish, update, share and put in the trash | Let your AI delete for good, make public or change who does what without your approval |
 | Write skills that every AI of your team can read, whatever AI each person uses | Let an AI write or change a skill: people write them |
 
@@ -36,7 +36,7 @@ Apps that run on the server are not part of Cahut today: [Where Cahut stands](/s
 Every page of a Window runs in a sandbox, apart from the other Windows of the Cahut, from the console and from the session of its reader. In it:
 
 - Scripts, forms, dialogs, downloads, and links that open in a new tab work.
-- Browsers do not show a PDF inside a page: the page links to it, and it opens in a new tab.
+- A page links to a PDF, which opens in a new tab. In a frame of the page, it may not show.
 - `localStorage`, `sessionStorage`, IndexedDB and `document.cookie` throw a `SecurityError`. A page keeps its state in memory, which a reload empties, in its address, such as `#slide-3`, or in the [data of its Window](/concepts/data/). A library that stores something must catch the error, or the page stops.
 - A page does not know who reads it: Cahut tells it nothing of its reader, and its scripts cannot read the reader's session.
 - A Window that is not public opens in a frame of Cahut. The address bar does not follow the pages of a multi-page site.

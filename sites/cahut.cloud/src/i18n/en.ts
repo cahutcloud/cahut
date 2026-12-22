@@ -268,7 +268,7 @@ export default {
 			},
 			{
 				title: 'Data stays home',
-				text: 'Everything lives on your server. Backups only go to the external storage you choose.',
+				text: 'Everything lives on your server. What an AI reads goes to the company that runs it. Backups only go to the external storage you choose.',
 			},
 			{
 				title: 'Isolation',
@@ -309,7 +309,7 @@ export default {
 	features: {
 		label: 'Features',
 		title: 'What ships at launch',
-		lead: 'The full scope ships at launch, with no reduced trial version. Today, the first version works: it installs on a server, connects Claude and ChatGPT, publishes and shares documents, decks, dashboards and sites, keeps what their readers write, finds them by tag or by word, gathers a team in Rooms, and gives every AI the skills of the team. Apps, comments, export, single sign-on and backups are the target.',
+		lead: 'The full scope ships at launch, with no reduced trial version. Today, the first version works: it installs on a server, connects Claude and ChatGPT, takes your photos, videos and PDFs, publishes and shares documents, decks, dashboards and sites, keeps what their readers write, finds them by tag or by word, gathers a team in Rooms, and gives every AI the skills of the team. Apps, comments, export, single sign-on and backups are the target.',
 		groups: [
 			{
 				title: 'Publish',

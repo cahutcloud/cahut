@@ -148,7 +148,7 @@ The AI is the intended operator of Cahut, but never without guardrails.
 3. **The AI declares what it publishes.** Each version of a Window states whether its pages run scripts, the origins they load from and call, where their forms send, and the data they keep.
 4. **Per-agent permissions.** Each AI acts on behalf of a person, with the Rooms and the scope that person grants, revocable at any time.
 5. **Everything is logged.** Which AI, on whose behalf, which action, which result: the Logbook is readable in the console.
-6. **Data stays home.** Windows, their data and the Logbook live on your server.
+6. **Data stays home.** Windows, their data, the files of your Rooms and the Logbook live on your server. What an AI reads goes to the company that runs it.
 7. **Isolation.** Each Window runs in a sandbox: its scripts cannot read the other Windows, the console or the reader's session. The SQL of its data runs in a worker process of its own, confined by Landlock on Linux. The Cahuts of one server share nothing but the machine.
 
 | The AI does it alone (reversible) | A human approves (irreversible) |
@@ -256,7 +256,7 @@ Cahut is written in **Go**: a new, clean codebase built for Cahut, which one per
 | Hosting | One server holds one or more Cahuts, each with its own domain, people and data |
 | Language | Go |
 | AI interface | MCP over HTTP, with OAuth or a personal token |
-| Web console | A Preact app embedded in the binary, served under `/console/` of each Cahut, and under `/server/` for the administrators of the server, using the same API as the AIs: no capability is reserved for it |
+| Web console | A Preact app embedded in the binary, served under `/console/` of each Cahut, and under `/server/` for the administrators of the server, using the same API as the AIs. A few acts are kept for people, such as deleting a file or writing a skill |
 | Web and TLS | Built into the binary, automatic certificates with CertMagic, Windows at paths of their Cahut's domain, each in a CSP sandbox |
 | Database | SQLite in pure Go, so the binary stays static, one database per Cahut, and one per Window for its data, run in a confined process |
 | Authorization | Cahut's own minimal OAuth 2.1 server, built for MCP clients |

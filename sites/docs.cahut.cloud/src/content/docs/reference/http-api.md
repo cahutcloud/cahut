@@ -52,7 +52,7 @@ curl -T team.jpg https://cahut.example.com/-/upload/<link>/
 | `PUT /-/upload-part/<upload>/thumbnail` | Gives the first image of a video, a JPEG of 512 KiB at most |
 | `PUT /-/upload/<link>/<name>` | Sends a whole file through an upload link. A file that stops before its end leaves nothing |
 
-The first three answer `{"received": 3145728}`, with `error` and `code` when they fail. A part has the size that suits its sender, 8 MiB as `start_upload` advises, and as long as it takes: the server cuts it once no byte came for 60 seconds, and keeps what arrived. It answers 409 Conflict to a part that starts elsewhere than where the upload stands, or that comes during another one, and 503 Service Unavailable when it stops: go on from `received`. An upload left unfinished is erased after 24 hours.
+The first three answer `{"received": 3145728}`, with `error` and `code` when they fail. A part has the size that suits its sender, 8 MiB as `start_upload` advises, and as long as it takes: the server cuts it once no byte came for 60 seconds, and keeps what arrived. It answers 409 Conflict to a part that starts elsewhere than where the upload stands, or that comes during another one, and 503 Service Unavailable when it stops: go on from `received`. An upload left unfinished is erased after 24 hours, or sooner when another upload of the same person needs its place, once it has been silent for 10 minutes.
 
 ## Errors
 
