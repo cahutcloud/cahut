@@ -111,7 +111,7 @@ In the console, the field at the head of every page searches, and opens the Wind
 
 A Window keeps two versions: the current one, which readers see, and the one before.
 
-- `update_window` publishes a new version at the same address, and gives only what changes: files to add or replace, changes to the text of a file, files to take away. Every other file stays, and so does the declaration unless the update gives another. The current version becomes the previous one, and the version before that is deleted. See [Update a Window](/connect/publish/#update-a-window).
+- `update_window` publishes a new version at the same address, and takes only what changes: files to add or replace, changes to the text of a file, files to take away. Every other file stays, and so does the declaration unless the update gives another. The current version becomes the previous one, and the version before that is deleted. See [Update a Window](/connect/publish/#update-a-window).
 - `rollback_window` goes back to the previous version. The version it leaves becomes the previous one, so a second rollback undoes the first. Versions keep their numbers: after a rollback from 3 to 2, the next update is 4.
 - `trash_window` puts a Window in the trash: it no longer opens, it leaves the lists, and its name stays taken. `restore_window` brings it back as it was, with its versions and its access.
 

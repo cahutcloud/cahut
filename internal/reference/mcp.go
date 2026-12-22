@@ -158,6 +158,9 @@ func toolsPage(s sample) (page, error) {
 	m.table([]string{"Limit", "Value"}, [][]string{
 		{"Files in one Window", strconv.Itoa(window.MaxFiles)},
 		{"Size of the files of one Window, decoded", mebibytes(window.MaxSize)},
+		{"Edits in one update", strconv.Itoa(window.MaxEdits)},
+		{"Files that the edits of one update search, each counted once for each of its edits", mebibytes(window.MaxSearched)},
+		{"Contents of files that one call of " + code("get_window") + " returns", mebibytes(window.MaxContent) + ", before the base64 of those that are not text"},
 		{"Size of one request to " + code("/mcp"), "about " + mebibytes(web.MaxRequestSize) + ", room for the files in base64"},
 		{"Requests larger than " + mebibytes(web.BigRequest) + " served at once", strconv.Itoa(web.BigRequests) + ", the others wait their turn"},
 		{"Sessions opened with one token", fmt.Sprintf("%d at once, then one every %d seconds", web.MCPSessionBurst, int(web.MCPSessionEvery.Seconds()))},

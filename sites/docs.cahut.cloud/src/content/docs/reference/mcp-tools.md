@@ -29,6 +29,9 @@ The Cahut gives these instructions to the AI when it connects:
 | --- | --- |
 | Files in one Window | 500 |
 | Size of the files of one Window, decoded | 32 MiB |
+| Edits in one update | 500 |
+| Files that the edits of one update search, each counted once for each of its edits | 256 MiB |
+| Contents of files that one call of `get_window` returns | 4 MiB, before the base64 of those that are not text |
 | Size of one request to `/mcp` | about 43.7 MiB, room for the files in base64 |
 | Requests larger than 4 MiB served at once | 2, the others wait their turn |
 | Sessions opened with one token | 20 at once, then one every 3 seconds |

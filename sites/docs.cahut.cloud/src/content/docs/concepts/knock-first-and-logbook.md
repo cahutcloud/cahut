@@ -37,6 +37,8 @@ These operations knock first when an AI calls them:
 | Operation | Why |
 | --- | --- |
 | `set_window_access`, to make a Window public | Once a public Window is read, that cannot be taken back |
+| `update_window`, to give a public Window a new query that lets anyone change or delete rows of its data | Anyone who opens the Window could change or erase what its readers wrote |
+| `change_window_data`, to remove or rename a table, a column, an index, a view or a trigger | The pages that use it would break, and going back to the copy loses what readers wrote since |
 | `purge_window` | It deletes a Window in the trash for good |
 | `delete_room` | It deletes a team Room for good, with its Windows |
 | `delete_user` | It deletes a person for good, with their personal Room, the team Rooms they alone own, and the Windows of these Rooms |

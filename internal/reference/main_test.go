@@ -29,7 +29,8 @@ func TestRun(t *testing.T) {
 	}
 
 	want := map[string][]string{
-		"mcp-tools.md":  {"## `publish_window`", "| `files[].path` | string | yes |", "Every call is recorded in the Logbook"},
+		"mcp-tools.md": {"## `publish_window`", "| `files[].path` | string | yes |", "Every call is recorded in the Logbook",
+			"| Edits in one update | 500 |", "each counted once for each of its edits | 256 MiB |", "that one call of `get_window` returns | 4 MiB, "},
 		"cli.md":        {"## `cahut serve`", "### `cahut token create`", "| `--data string` | `/var/lib/cahut` |"},
 		"operations.md": {"[`publish_window`](/reference/mcp-tools/#publish_window)", "| `add_domain` |"},
 		"http-api.md": {"## Sessions", "| `POST /server/api/add_domain` | Administrators of the server | yes |", "| 401 Unauthorized |",

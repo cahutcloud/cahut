@@ -264,7 +264,7 @@ The AI can fix its call and try again. Failed calls go to the Logbook too.
 
 ### When an update is refused
 
-A refused update publishes nothing, and the error says why. Edits are counted from 1, in the order of the call:
+A refused update publishes nothing, and the error says why. Edits are counted from 1, in the order of the call. Each of these errors starts with `invalid input: `, which this list leaves out:
 
 - `edit 2: "css/deck.css" does not hold the text to find`. The text differs from that of the file, by a space perhaps, or an edit before this one changed it. Read the file with `get_window` and `paths`.
 - `edit 1: "index.html" holds the text to find 3 times: give more text around it, or set all`. Cahut does not guess which one. Give more text in `find`, so that the file holds it once, or set `all` to change them all.
@@ -274,3 +274,4 @@ A refused update publishes nothing, and the error says why. Edits are counted fr
 - `"index.html" is in files and in edits: name it once`. Give the file whole with its changes made, or edit it.
 - `index.html is missing: it is the page that opens`. The call removes it. To replace it, give the new one in `files` alone.
 - `give files, edits, remove or a declaration; retitle_window changes a title, a description or tags`. The call holds nothing that makes a new version.
+- `declaration is missing: say whether the pages run scripts, and list the origins they load from or call, and those their forms send to`. The current version was published before declarations, and has none to keep: give one with the update.
