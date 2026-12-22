@@ -216,7 +216,7 @@ La description commence par : `Publish a new version of a Window of this Cahut: 
 
 ### Tâche 6 : la table et les contenus
 
-**Fichiers.** Créer `internal/store/migrations/cahut/0040_library.sql`, `internal/library/{library,content,content_test}.go`, `internal/disk/disk.go`. Modifier `internal/window/files.go` et `internal/reference/mcp.go`, dont `MinFreeSpace` et `checkSpace` passent dans `internal/disk`, ainsi que `internal/cahut/cahut.go`.
+**Fichiers.** Créer `internal/store/migrations/cahut/0040_library.sql`, `internal/library/{library,content,content_test}.go`, `internal/disk/disk.go`. Modifier `internal/window/files.go`, `internal/window/window_test.go` et `internal/reference/mcp.go`, dont `MinFreeSpace` et `checkSpace` passent dans `internal/disk`, ainsi que `internal/cahut/cahut.go`.
 
 **Interfaces.** La migration, dont dépend tout le lot :
 
@@ -231,6 +231,7 @@ CREATE TABLE library_contents (
   width       INTEGER, height INTEGER, duration_ms INTEGER,
   thumbnail   INTEGER NOT NULL DEFAULT 0 CHECK (thumbnail IN (0, 1)), -- at library/<uid>.thumb
   warning     TEXT NOT NULL DEFAULT '' CHECK (warning IN ('', 'heic', 'hevc')),
+  located     INTEGER NOT NULL DEFAULT 0 CHECK (located IN (0, 1)), -- it may still say where it was taken
   created_at  TEXT NOT NULL
 ) STRICT;
 
@@ -358,7 +359,7 @@ Les routes, sans session, limitées par adresse (2 000 appels, puis dix par seco
   - `TestFinishTwice` : le second `finish_upload` du même envoi rend le même fichier, et la bibliothèque n'en a qu'un ;
   - `TestMadeUpUploadsAreNotLogged` : un secret inventé est refusé avec `upload_ended`, sans entrée au Logbook.
 - [ ] Les lancer : échec.
-- [ ] **Implémenter.** Les octets reçus sont la taille du fichier sur le disque, sans écriture en base. `http.ResponseController.SetReadDeadline` repousse la limite d'une minute à chaque lecture qui avance. `start_upload` vérifie le disque libre (`disk.Check`) sur la taille annoncée, chaque morceau sur la sienne. Un envoi terminé garde sa ligne, sans contenu, jusqu'à ce que `Forget` l'efface.
+- [ ] **Implémenter.** Les octets reçus sont la taille du fichier sur le disque, sans écriture en base. `http.ResponseController.SetReadDeadline` repousse la limite d'une minute à chaque lecture qui avance. `start_upload` vérifie le disque libre (`disk.Check`) sur la taille annoncée, et `Receive` tous les 8 Mio reçus, d'où qu'ils viennent. Un envoi n'a qu'un écrivain à la fois, morceaux et `finish_upload` compris. Un envoi terminé garde sa ligne, sans contenu, jusqu'à ce que `Forget` l'efface ; un envoi en cours est donc une ligne dont `content_id` n'est pas nul, et seul lui compte dans les limites.
 - [ ] `go test ./internal/library ./internal/web` passe. **Commiter** : *Receive files in parts, and resume them.*
 
 ### Tâche 8 : les fichiers d'une Room
@@ -376,6 +377,7 @@ type File struct {
 	Height   int       `json:"height,omitempty"`
 	Duration float64   `json:"duration,omitempty" jsonschema:"seconds"`
 	Warning  string    `json:"warning,omitempty" jsonschema:"heic or hevc: most browsers do not show it"`
+	Located  bool      `json:"located,omitempty" jsonschema:"it may still say where it was taken"`
 	Changed  time.Time `json:"changed_at"`
 	Windows  []string  `json:"windows,omitempty" jsonschema:"the Windows that show it"` // filled by task 14
 }
@@ -414,7 +416,7 @@ type Found struct{ ID, Content, Size int64; UID, Name, Type string }
 // StripLocation erases where a photo or a video was taken, in place, and
 // returns the size of what is left.
 func StripLocation(f *os.File, size int64) (int64, error)
-type media struct{ Width, Height int; Thumbnail []byte; Warning string }
+type media struct{ Width, Height int; Thumbnail []byte; Warning string; Located bool }
 func read(ctx context.Context, f *os.File, size int64) media // never fails: what it cannot read stays empty
 ```
 
@@ -422,7 +424,8 @@ func read(ctx context.Context, f *os.File, size int64) media // never fails: wha
 
 - [ ] **Écrire les tests** :
   - `TestStripLocation`, un cas par format (JPEG, PNG, WebP, MP4, MOV) : la position n'est plus dans les octets, ni en EXIF, ni en XMP, ni en IPTC, ni dans les notes du fabricant, ni dans `udta`, `meta` et `uuid` (`©xyz`, `loci`, `com.apple.quicktime.location.ISO6709`) ; l'image se décode avec les mêmes pixels ; l'orientation et la date de prise de vue de la photo, celle de `mvhd` pour la vidéo, restent ;
-  - `TestStripTimedMetadata` : dans une vidéo, une piste ni image, ni son, ni texte (`gpmd` d'une GoPro, `mebx` d'Apple) disparaît, ses échantillons sont à zéro dans `mdat`, et les autres pistes gardent leurs octets ; une vidéo fragmentée ou aux boîtes incohérentes est gardée sans être abîmée ;
+  - `TestStripTimedMetadata` : dans une vidéo, toute piste autre que l'image (`vide`), le son (`soun`) et le minutage (`tmcd`) disparaît, comme `gpmd` d'une GoPro, `mebx` d'Apple ou les sous-titres d'un drone ; ses échantillons sont à zéro dans `mdat`, et les autres pistes gardent leurs octets ;
+  - `TestLocated` : `located` est vrai pour un HEIC, pour une vidéo fragmentée ou aux boîtes incohérentes, gardée sans être abîmée, et pour une photo ou une vidéo envoyée avec `originals` ; faux pour les autres ;
   - `TestStripLocationAfterTheImage` : un JPEG suivi d'une vidéo, comme en font les téléphones, est coupé à la fin de l'image ;
   - `TestOriginalsKeepLocation` : avec `originals`, l'empreinte est celle du fichier envoyé ;
   - `TestThumbnail` : 4 000 × 3 000 donne 640 × 480 en JPEG ; l'orientation 6 donne 480 × 640 ;
@@ -485,7 +488,7 @@ export function DropZone(props: { target: Target; onAdded: (a: Added) => void })
 
 - [ ] `lighten` : un JPEG de plus de 2 560 pixels est réduit, en qualité 0,85 ; un HEIC que le navigateur sait lire devient un `.jpg` ; tout autre fichier part tel quel, comme une photo que la réduction alourdirait. L'orientation est appliquée.
 - [ ] `useUploads` : trois fichiers à la fois, un morceau après l'autre. Une coupure met l'envoi en `waiting`, puis `GET` donne l'octet où reprendre, avec des essais espacés de 1 à 30 secondes. Quitter la page annule les envois en cours, avec `keepalive`.
-- [ ] `DropZone` accepte le dépôt, le collage et le choix, et ignore `.DS_Store`. Textes : `Drop files here, paste them, or choose files` et la case `Keep the originals`, avec `Photos are made smaller, and where they were taken is erased.` Ce que `Added.warning` dit s'affiche sous le fichier, ici et donc aussi sur la page du lien, avec les textes de la tâche 13.
+- [ ] `DropZone` accepte le dépôt, le collage et le choix, et ignore `.DS_Store`. Textes : `Drop files here, paste them, or choose files` et la case `Keep the originals`, avec `Photos are made smaller, and where they were taken is erased.` Ce que disent `Added.warning` et, sans `Keep the originals`, `Added.located`, s'affiche sous le fichier, ici et donc aussi sur la page du lien, avec les textes de la tâche 13.
 - [ ] Vérifier avec `make dev` et Chrome, par chrome-devtools : une photo de 12 mégapixels arrive en 2 560 pixels et sans position ; le réseau coupé au milieu d'une vidéo de 100 Mo puis rendu, l'empreinte du fichier reçu est la bonne ; avec la case cochée, elle est celle de l'original.
 - [ ] **Commiter** : *Send files from the console.*
 
@@ -495,7 +498,7 @@ export function DropZone(props: { target: Target; onAdded: (a: Added) => void })
 
 - [ ] L'écran suit le dessin de la partie 6 de la conception : la zone de dépôt, la recherche, les filtres All, Photos, Videos, PDF et Other, le poids total, les vignettes. `preview_files` est appelé par 100, pour ce qui est visible.
 - [ ] Un fichier ouvre un panneau : le voir, `Rename`, `Replace`, `Delete`, et les Windows qui le montrent. La suppression demande confirmation : `Delete equipe.jpg for good? 2 Windows still show it, and keep it.`
-- [ ] Les avertissements : `Most browsers do not show HEIC photos. Send it as a JPEG.` Une photo HEIC gardée ajoute `It still says where it was taken.` Pour une vidéo : `Many browsers do not play this video (HEVC). On an iPhone, choose Most Compatible in Settings, Camera, Formats.`
+- [ ] Les avertissements : `Most browsers do not show HEIC photos. Send it as a JPEG.` Un fichier `located` ajoute `It may still say where it was taken.` Pour une vidéo : `Many browsers do not play this video (HEVC). On an iPhone, choose Most Compatible in Settings, Camera, Formats.`
 - [ ] Sous la zone : `Your AIs see the names of these files, and can place them in Windows.`
 - [ ] Vérifier dans Chrome, dans les deux langues, en clair et en sombre, à 375 et 1 280 pixels, avec la skill `charte-graphique-cahut`. Captures dans la PR.
 - [ ] `make build` passe. **Commiter** : *Show the library of each Room.*
@@ -517,9 +520,10 @@ func (s *Service) Place(uid, dst string) error
 
 `File` gagne `FromFile string`, décrit `a file of a Room to show here in place of content, as list_files names it, such as marketing/team.jpg`. `decoded` gagne `content, file int64`. `FileInfo` gagne `library`, vrai pour un fichier de la bibliothèque, et `from_file`, sa référence, donnée seulement à qui lit cette bibliothèque.
 
-- [ ] `window` donne à `library` la fonction qui dit où un fichier se voit, puisque `library` n'importe pas `window` : `func (s *Service) SetShown(func(ctx context.Context, c *operation.Call, files []int64) (map[int64][]string, error))`. Elle suit la même règle que `find` : membre de la Room, portée de l'IA, Windows que d'autres gardent pour eux exclues, corbeille exclue. `list_files` et `delete_file` s'en servent.
+- [ ] `window` donne à `library` la fonction qui dit où un fichier se voit, puisque `library` n'importe pas `window` : `func (s *Service) SetShown(func(ctx context.Context, c *operation.Call, files []int64) (map[int64][]string, error))`. `window` l'appelle dans `NewService`. Elle suit la même règle que `find` : membre de la Room, portée de l'IA, Windows que d'autres gardent pour eux exclues, corbeille exclue. `list_files` et `delete_file` s'en servent.
 - [ ] **Écrire les tests** :
   - `TestFilesNameOnlyWindowsInReach` : une IA limitée à `marketing` ne lit pas le nom d'une Window d'une autre Room qui montre `marketing/team.jpg` ; un membre des deux le lit ;
+  - `TestReferencesAreForReadersOfTheLibrary` : `get_window` dit `library` à tous les membres de la Room de la Window, et `from_file` seulement à ceux de la Room du fichier ;
   - `TestPlaceAFile` : la page et la photo s'ouvrent au lecteur de la Window, `os.SameFile` est vrai avec le contenu ;
   - `TestPlaceAFileOfAnotherRoom` : depuis la Room personnelle vers une Room d'équipe, oui ; d'une Room où la personne n'est pas, ou hors de la portée de l'IA, `ErrNotFound` ;
   - `TestLibraryFilesDoNotCountInAWindow` : 40 Mio de bibliothèque et 1 Mio de pages passent ; `size` vaut 1 Mio ;
@@ -537,14 +541,16 @@ func (s *Service) Place(uid, dst string) error
 
 **Interfaces.** `list_files` cesse d'être `PeopleOnly` et reste `ReadOnly`. Titre `List the files of a Room`. Description : `List the photos, videos, PDFs and other files that people sent to a Room of this Cahut, the latest first, to place in Windows with from_file.` La tâche 18 y ajoute le lien. `limit` vaut 100 par défaut et 2 000 au plus ; `List` gagne `Notes []string`.
 
-- [ ] **Écrire** `TestListFilesNotes` : une liste avec un PDF porte `Link to a PDF in a new tab: browsers do not show one inside a Window.` ; avec un HEIC, `Most browsers do not show a HEIC photo, and it still says where it was taken: ask for a JPEG.` ; avec une vidéo HEVC, `Many browsers do not play an HEVC video.` ; sans eux, aucune note.
+- [ ] **Écrire** `TestListFilesNotes` : une liste avec un PDF porte `Link to a PDF in a new tab: browsers do not show one inside a Window.` ; avec un HEIC, `Most browsers do not show a HEIC photo: ask for a JPEG.` ; avec une vidéo HEVC, `Many browsers do not play an HEVC video.` ; avec un fichier `located`, `A file marked located may still say where it was taken: tell the user before others see it.` ; sans eux, aucune note.
 - [ ] **Écrire** `TestListFilesReach` : une IA limitée à une Room ne liste qu'elle ; une IA en lecture seule liste.
 - [ ] Les lancer, échec ; implémenter. Les instructions MCP disent, dans les 2 048 premiers caractères : `The files of the user, such as photos, are in their Rooms: list_files names them, and from_file places them.`
 - [ ] `TestToolListWithAFullCatalog` passe, son poids va dans la PR. **Commiter** : *Offer the files of Rooms to AIs.*
 
 ### Tâche 16 : après un remplacement
 
-**Fichiers.** Modifier `internal/library/upload.go` (`Added.Outdated`), `pages/files.tsx`.
+**Fichiers.** Modifier `internal/library/upload.go` (`Added.Outdated`), `internal/window/library.go`, `pages/files.tsx`.
+
+**Interfaces.** `window` donne à `library` une seconde fonction, comme `SetShown` : `func (s *Service) SetOutdated(func(ctx context.Context, c *operation.Call, file int64) ([]string, error))`.
 
 - [ ] **Écrire** `TestReplaceNamesTheWindowsToUpdate` : `outdated` nomme, à la personne de l'envoi, les Windows, hors corbeille, dont la version courante montre l'ancien contenu et que la personne peut changer ; pas une Window retirée par la modération, ni le brouillon d'un autre.
 - [ ] La console demande : `2 Windows show the former equipe.jpg. Update them?` Elle appelle `update_window` pour chacune, avec chaque chemin et son `from_file`. Un refus reste à l'écran, à côté de sa Window, sans arrêter les autres.
@@ -590,7 +596,7 @@ func oauth.MayWrite(ctx context.Context, q account.RowQuerier, connection, room 
 **Interfaces.** Deux opérations `PeopleOnly`, `Visitors` et `PerFile`, la première `ReadOnly` : `describe_upload_link` `{link}` → `{client, room, title, ends_at, files_left, bytes_left}` ; `start_link_upload` `{link, name, size, originals}` → `Started`. `list_files` prend `upload_link` et rend `upload: {page, send_to, ends_at}`. Route `PUT /-/upload/{link}/{name}` : le fichier entier, pour `curl -T`.
 
 - [ ] **Écrire les tests** :
-  - `TestSendWithCurl` : 201 et `equipe-2.jpg received, 1.2 MB. Place it with from_file "marketing/equipe-2.jpg".` ; 411 sans longueur ; un envoi coupé n'occupe plus rien ; un HEIC reçoit en plus `It still says where it was taken.` ;
+  - `TestSendWithCurl` : 201 et `equipe-2.jpg received, 1.2 MB. Place it with from_file "marketing/equipe-2.jpg".` ; 411 sans longueur ; un envoi coupé n'occupe plus rien ; un fichier `located` reçoit en plus `It may still say where it was taken.` ;
   - `TestLinkEndsWithItsAI` : la personne sort de la Room après `start_link_upload` ; `finish_upload` refuse, rien n'entre dans la bibliothèque ;
   - `TestLinkHasBounds` : le 201ᵉ fichier et l'octet au-delà de 2 Go sont refusés, envois en cours compris ;
   - `TestReadOnlyAIGetsNoLink` : la liste, et la note `This AI may only read, so it gets no upload link: the user can send files from the Files screen of the console.` ;

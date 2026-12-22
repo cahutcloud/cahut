@@ -37,7 +37,7 @@ The Logbook of a hosted Cahut shows the cost. Of its 200 latest calls, from 17 N
 ### Changes inside a file
 
 - **An edit names a file, a text to find and the text that takes its place**: `{"path", "find", "replace", "all"}`. `find` is exact text, not a pattern. The file holds it once; or the edit sets `all`, and every occurrence changes. Without `replace`, the text goes.
-- Edits apply in the order of the call, each to what the ones before it left. Several may change one file.
+- Edits apply in the order of the call, each to what the ones before it left. Several may change one file. A call takes 500 edits at most.
 - **An edit that does not apply refuses the whole call**, and says which one and why: the Window does not hold the file, the file does not hold the text, or holds it several times, and how many. No version is made by halves.
 - An edit changes a text file, one that `get_window` gives as text: HTML, CSS, JavaScript, JSON, SVG and the like, in UTF-8. Any other file is given whole.
 
