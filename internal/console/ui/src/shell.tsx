@@ -72,11 +72,13 @@ export function Shell(props: { path: string; rooms: Room[]; onSignOut: () => voi
 	const params = useQuery();
 	const query = props.path === "/search" ? (params.get("q") ?? "") : "";
 
+	// The library of a Room is a page of that Room.
+	const path = props.path.replace(/^\/files\//, "/rooms/");
 	const nav = (href: string, icon: ComponentChildren, label: string, exact = true, count = 0) => (
 		<Link
 			class="c-nav"
 			href={href}
-			aria-current={(exact ? props.path === href : props.path.startsWith(href)) ? "page" : undefined}
+			aria-current={(exact ? path === href : path.startsWith(href)) ? "page" : undefined}
 		>
 			{icon}
 			{label}

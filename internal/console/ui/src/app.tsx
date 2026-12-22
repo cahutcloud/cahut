@@ -4,6 +4,7 @@ import { cahut, server } from "./api";
 import type { LegalLinks, Room } from "./api.gen";
 import { PageHead } from "./components";
 import { bind, ConsoleProvider } from "./context";
+import { Told } from "./drop-zone";
 import { fragment } from "./fragment";
 import { words } from "./i18n";
 import { Access } from "./pages/access";
@@ -11,6 +12,7 @@ import { Account } from "./pages/account";
 import { Activate } from "./pages/activate";
 import { ConfirmEmail } from "./pages/confirm-email";
 import { Consent } from "./pages/consent";
+import { FilesPage } from "./pages/files";
 import { Invitation } from "./pages/invitation";
 import { KnockPage, Knocks } from "./pages/knocks";
 import { Moderation } from "./pages/moderation";
@@ -33,6 +35,7 @@ import { WindowPage } from "./pages/window";
 import { Away, navigate, Redirect, usePath } from "./router";
 import { clear, load, save, type Session } from "./session";
 import { Shell } from "./shell";
+import { type Sending, stopUploads } from "./upload";
 
 const t = words({
 	en: {
@@ -42,6 +45,7 @@ const t = words({
 		notFound: "Not found",
 		nothingHere: "Nothing here",
 		noPage: "This page does not exist.",
+		unsent: (n: number) => `Your session ended before ${n === 1 ? "this file was sent. Send it again" : "these files were sent. Send them again"}.`,
 	},
 	fr: {
 		toConnect: "pour connecter une IA",
@@ -50,6 +54,8 @@ const t = words({
 		notFound: "Introuvable",
 		nothingHere: "Rien ici",
 		noPage: "Cette page n'existe pas.",
+		unsent: (n) =>
+			`Votre session s'est terminée avant la fin de l'envoi de ${n === 1 ? "ce fichier. Envoyez-le" : "ces fichiers. Envoyez-les"} de nouveau.`,
 	},
 });
 
@@ -82,7 +88,15 @@ export function App() {
 		save(s);
 		setHeld((h) => ({ ...h, [s.kind]: s }));
 	};
+	// The files on their way go with the session. Their person is told of it
+	// once they sign in again in this page, which keeps the names of the files
+	// and nothing else: whoever else signs in is not.
+	const [unsent, setUnsent] = useState<{ handle: string; files: Sending[] }>();
 	const drop = () => {
+		const files = stopUploads();
+		if (held.person && files.length > 0) {
+			setUnsent({ handle: held.person.handle, files });
+		}
 		clear("person");
 		setHeld((h) => ({ ...h, person: null }));
 	};
@@ -180,6 +194,8 @@ export function App() {
 			key={session.token}
 			session={session}
 			path={path}
+			unsent={unsent?.handle === session.handle ? unsent.files : []}
+			onTold={() => setUnsent(undefined)}
 			onSession={hold}
 			onExpired={expired}
 			onSuspended={() => setSuspended(true)}
@@ -192,6 +208,9 @@ export function App() {
 function SignedIn(props: {
 	session: Session;
 	path: string;
+	/** The files that did not go when their last session ended. */
+	unsent: Sending[];
+	onTold: () => void;
 	onSession: (s: Session) => void;
 	onExpired: () => void;
 	onSuspended: () => void;
@@ -257,6 +276,13 @@ function SignedIn(props: {
 	return (
 		<ConsoleProvider value={value}>
 			<Shell path={path} rooms={rooms} onSignOut={props.onSignOut}>
+				{props.unsent.length > 0 && (
+					<div class="unsent" role="status">
+						<Told level="warning" files={props.unsent} onDismiss={props.onTold}>
+							{t.unsent(props.unsent.length)}
+						</Told>
+					</div>
+				)}
 				<Page path={path} onSignOut={props.onSignOut} onDeleted={props.onDeleted} />
 			</Shell>
 		</ConsoleProvider>
@@ -325,6 +351,8 @@ function Page({ path, onSignOut, onDeleted }: { path: string; onSignOut: () => v
 	if (room) return <RoomPage name={room[1]} />;
 	const win = path.match(/^\/rooms\/([a-z0-9-]+)\/([a-z0-9-]+)\/?$/);
 	if (win) return <WindowPage key={path} room={win[1]} name={win[2]} />;
+	const files = path.match(/^\/files\/([a-z0-9-]+)\/?$/);
+	if (files) return <FilesPage key={path} room={files[1]} />;
 	const writing = path.match(/^\/skills\/(new|import)\/(cahut|personal)\/?$/);
 	if (writing?.[1] === "new") return <SkillWritePage key={path} scope={writing[2]} />;
 	if (writing) return <SkillImportPage key={path} scope={writing[2]} />;

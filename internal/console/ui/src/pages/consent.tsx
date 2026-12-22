@@ -67,7 +67,7 @@ const t = words({
 			</>
 		),
 		goBack: (host) => `Retourner sur ${host}`,
-		tryAgain: "Rien n'a été accordé. Retournez dans l'IA et réessayez, ou demandez-lui de s'enregistrer à nouveau.",
+		tryAgain: "Rien n'a été accordé. Retournez dans l'IA et réessayez, ou demandez-lui de s'enregistrer de nouveau.",
 		connectTitle: (client) => `Connecter ${client}`,
 		asks: (client, name, host, back) => (
 			<>

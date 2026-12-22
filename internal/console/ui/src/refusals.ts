@@ -242,7 +242,7 @@ const said = words<Sentences>({
 		disk_almost_full: (v) =>
 			`Le disque du serveur est presque plein, avec ${v.free} Mio libres : demandez à son administrateur de faire de la place.`,
 		email_already_yours: (v) => `${v.email} est déjà votre adresse e-mail.`,
-		email_link_gone: "Ce lien est inconnu, déjà utilisé ou expiré : changez à nouveau votre adresse depuis votre compte.",
+		email_link_gone: "Ce lien est inconnu, déjà utilisé ou expiré : changez de nouveau votre adresse depuis votre compte.",
 		email_taken: (v) => `${v.email} est déjà l'adresse e-mail d'une autre personne de cette Cahut.`,
 		every_window_too_long:
 			"Un skill pour chaque Window tient dans un SKILL.md de 16 Kio au plus, car les IA le reçoivent en entier quand elles publient une Window : raccourcissez-le, et mettez les détails dans ses fichiers.",
