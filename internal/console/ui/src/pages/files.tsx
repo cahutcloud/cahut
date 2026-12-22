@@ -190,9 +190,12 @@ function useFiles(room: string): { files?: LibraryFile[] | null; error: string; 
 		const seen = () => document.visibilityState === "visible" && reload();
 		reload();
 		document.addEventListener("visibilitychange", seen);
+		// What went while the connection was cut may not have been heard.
+		addEventListener("online", reload);
 		return () => {
 			round.current++;
 			document.removeEventListener("visibilitychange", seen);
+			removeEventListener("online", reload);
 		};
 	}, []);
 	const change = useCallback<Change>((to) => {
@@ -608,6 +611,7 @@ function FilePanel(props: {
 					name={name}
 					onSave={async (to) => {
 						const renamed = await watch(api.cahut("rename_file", { file: f.file, name: to }));
+						setChanged("");
 						props.onRenamed({ ...f, ...renamed });
 						return nameOf(renamed.file);
 					}}

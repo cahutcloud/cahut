@@ -174,10 +174,9 @@ export class Questions {
 			}
 			// It shows no former file of this name: is it still that of the file?
 			const now = await this.locate(key);
-			if (now === undefined) states.set(key, "lost");
-			else if (!w) states.set(key, "absent");
-			else if (now !== file) return this.updateOne(window, keys);
-			else states.set(key, shows.length > 0 ? "updated" : "gone");
+			if (now !== undefined && now !== file && w) return this.updateOne(window, keys);
+			if (shows.length > 0) states.set(key, "updated");
+			else states.set(key, now === undefined ? "lost" : w ? "gone" : "absent");
 		}
 		if (files.length > 0) await this.api.cahut("update_window", { window, files });
 		return states;

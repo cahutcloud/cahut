@@ -108,11 +108,14 @@ function hopeless(err: unknown): boolean {
 	return err instanceof Unreadable || (err instanceof ApiError && (never.includes(err.code ?? "") || err.status === 413));
 }
 
+/** An answer that took too long. */
+class Late extends Error {}
+
 /** Waits for an answer, for so long at most, and no longer once signal says to stop. */
 function within<T>(answer: Promise<T>, patience: number, signal: AbortSignal): Promise<T> {
 	return new Promise((resolve, reject) => {
 		const leave = () => reject(new Error("no answer"));
-		const timer = setTimeout(leave, patience);
+		const timer = setTimeout(() => reject(new Late("no answer in time")), patience);
 		signal.addEventListener("abort", leave);
 		answer.then(resolve, reject).finally(() => {
 			clearTimeout(timer);
@@ -165,20 +168,22 @@ class Tries {
 	}
 
 	/**
-	 * Calls until an answer comes within its patience, which is that of each
-	 * try, then the last one: a call that the Cahut finds wrong stays wrong.
-	 * late gets an answer that comes when nobody waits for it any more.
+	 * Calls until an answer comes within its patience, which grows after each
+	 * one that came too late, up to the last: a call that the Cahut finds wrong
+	 * stays wrong. late gets an answer that comes when nobody waits for it any
+	 * more.
 	 */
 	async insist<T>(call: () => Promise<T>, patience: number[], late?: (answer: T) => void): Promise<T> {
-		for (let n = 0; ; n++) {
+		for (let n = 0; ; ) {
 			this.signal.throwIfAborted();
 			const answer = call();
 			try {
-				const got = await within(answer, patience[Math.min(n, patience.length - 1)], this.signal);
+				const got = await within(answer, patience[n], this.signal);
 				this.through();
 				return got;
 			} catch (err) {
 				answer.then(late, () => undefined);
+				if (err instanceof Late) n = Math.min(n + 1, patience.length - 1);
 				if (err instanceof ApiError && err.status === 400) throw err;
 				await this.after(err);
 			}
@@ -459,6 +464,21 @@ function hold(e: BeforeUnloadEvent): void {
 	e.preventDefault();
 }
 
+/** What keeps the screen on: a phone that sleeps stops its files. A browser may have no such lock, or refuse it. */
+let screenLock: Promise<WakeLockSentinel | undefined> | undefined;
+
+function releaseScreen(): void {
+	screenLock?.then((lock) => lock?.release());
+	screenLock = undefined;
+}
+
+/** Keeps the screen on, once more when the page is seen again: a browser lets go of the lock of a page that hides. */
+function holdScreen(): void {
+	if (document.visibilityState !== "visible") return;
+	releaseScreen();
+	screenLock = navigator.wakeLock?.request("screen").catch(() => undefined);
+}
+
 /** Keeps in busy who has files on their way, and watches the page for as long as one has. */
 function mark(u: Uploads, going: boolean): void {
 	const before = busy.size;
@@ -467,9 +487,13 @@ function mark(u: Uploads, going: boolean): void {
 	if (before === 0 && busy.size > 0) {
 		addEventListener("beforeunload", hold);
 		addEventListener("pagehide", stopUploads);
+		document.addEventListener("visibilitychange", holdScreen);
+		holdScreen();
 	} else if (before > 0 && busy.size === 0) {
 		removeEventListener("beforeunload", hold);
 		removeEventListener("pagehide", stopUploads);
+		document.removeEventListener("visibilitychange", holdScreen);
+		releaseScreen();
 	}
 }
 

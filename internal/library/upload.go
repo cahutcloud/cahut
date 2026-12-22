@@ -94,7 +94,7 @@ func (s *Service) registerUploads(r *operation.Registry) {
 		Name:  "start_upload",
 		Title: "Start sending a file",
 		Description: "Start sending a file to the library of a Room. Send its bytes in parts to the address of the upload, " +
-			"then call finish_upload: the file enters the library, or replaces another, only then. An upload left unfinished is erased after 24 hours.",
+			"then call finish_upload: the file enters the library, or replaces another, only then. An upload left unfinished is erased after 24 hours, or once silent for 10 minutes when its person needs its place for another.",
 		PeopleOnly: true,
 		Run:        s.start,
 	})

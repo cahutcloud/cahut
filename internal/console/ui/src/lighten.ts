@@ -228,8 +228,8 @@ export class FirstLook {
 	/** Takes it now, whatever the line, unless it is there or on its way. */
 	take(): Promise<Frame> {
 		this.taken ??= firstFrame(this.file).then((frame) => {
-			// Nothing came of it in a page that nobody saw: another time may do.
-			if (frame.duration === undefined && !frame.width && document.visibilityState === "hidden") this.taken = undefined;
+			// No image came of it in a page that nobody saw: another time may do.
+			if (!frame.jpeg && document.visibilityState === "hidden") this.taken = undefined;
 			return frame;
 		});
 		return this.taken;

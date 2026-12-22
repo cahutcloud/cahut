@@ -2691,7 +2691,7 @@ export interface CahutOperations {
   sign_out: { input: SignOutInput; output: SignedOut };
   /** Start sending a file to the library of the Room of an upload link, for whoever holds the link. Send its bytes and end it as after start_upload. */
   start_link_upload: { input: StartLinkInput; output: LibraryStarted };
-  /** Start sending a file to the library of a Room. Send its bytes in parts to the address of the upload, then call finish_upload: the file enters the library, or replaces another, only then. An upload left unfinished is erased after 24 hours. */
+  /** Start sending a file to the library of a Room. Send its bytes in parts to the address of the upload, then call finish_upload: the file enters the library, or replaces another, only then. An upload left unfinished is erased after 24 hours, or once silent for 10 minutes when its person needs its place for another. */
   start_upload: { input: StartInput; output: LibraryStarted };
   /** Suspend this Cahut, with a reason, after a decision of moderation or when its organization stops paying. It keeps everything: its people and their sessions, their AIs, its Rooms, its Windows and its Logbook. Until resume_cahut, it serves nothing to anyone but the administrators of the server: its Windows answer with a page that says it is suspended, and every call of a person, an AI or a service is refused. Its administrators receive the reason by e-mail when it sends e-mail. Suspending a suspended Cahut changes its reason only. For the administrators of the server. */
   suspend_cahut: { input: SuspendCahutInput; output: Settings };
