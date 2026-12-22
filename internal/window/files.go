@@ -307,20 +307,7 @@ func copyFile(ctx context.Context, root *os.Root, oldname, newname string) error
 		return err
 	}
 	defer f.Close()
-	return createFile(root, newname, &boundReader{ctx: ctx, r: f})
-}
-
-// boundReader stops the copy that reads it once its context is done.
-type boundReader struct {
-	ctx context.Context
-	r   io.Reader
-}
-
-func (b *boundReader) Read(p []byte) (int, error) {
-	if err := b.ctx.Err(); err != nil {
-		return 0, err
-	}
-	return b.r.Read(p)
+	return createFile(root, newname, &library.BoundReader{Ctx: ctx, R: f})
 }
 
 // createFile writes what r holds to a new file of root. It fails when the

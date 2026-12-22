@@ -92,7 +92,7 @@ const said = words<Sentences>({
 		cahut_not_on_server: (v) => `This server holds no Cahut at ${v.domain}: it may have moved to another domain.`,
 		cahut_suspended:
 			"This Cahut is suspended by the administrators of its server. It keeps everything it holds, and opens again once they resume it: ask its administrators.",
-		content_lost: "The server no longer has what this file held: send it again.",
+		content_lost: "The server no longer has what this file held: replace it.",
 		description_control: "The description holds a control character: write it in plain text.",
 		description_too_long: (v) => `The description has ${v.length} characters: use at most ${v.limit}, a sentence or two.`,
 		disk_almost_full: (v) => `The disk of the server is almost full, with ${v.free} MiB free: ask its administrator to make room.`,
@@ -238,7 +238,7 @@ const said = words<Sentences>({
 		cahut_not_on_server: (v) => `Ce serveur ne tient aucune Cahut à ${v.domain} : elle a peut-être changé de domaine.`,
 		cahut_suspended:
 			"Cette Cahut est suspendue par les administrateurs de son serveur. Elle garde tout ce qu'elle contient, et rouvre dès qu'ils la réactivent : demandez à ses administrateurs.",
-		content_lost: "Le serveur n'a plus le contenu de ce fichier : envoyez-le de nouveau.",
+		content_lost: "Le serveur n'a plus le contenu de ce fichier : remplacez-le.",
 		description_control: "La description contient un caractère de contrôle : écrivez-la en texte simple.",
 		description_too_long: (v) => `La description fait ${v.length} caractères : ${v.limit} au plus, une phrase ou deux.`,
 		disk_almost_full: (v) =>

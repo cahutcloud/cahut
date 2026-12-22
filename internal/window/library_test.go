@@ -633,7 +633,7 @@ func TestUpdateKeepsAFileThatTheLibraryLost(t *testing.T) {
 		t.Errorf("the photo holds %q", got)
 	}
 	err := refuses(t, f, f.olivier, "update_window", UpdateInput{Window: w.ID, Files: []File{{Path: "img/b.jpg", FromFile: file}}})
-	if want := `file "img/b.jpg": `; !errors.Is(err, operation.ErrNotFound) || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "send it again") {
+	if want := `file "img/b.jpg": `; !errors.Is(err, operation.ErrNotFound) || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "replace it") {
 		t.Errorf("a file whose content is lost: %v", err)
 	}
 	if n := f.count(t, "SELECT version FROM windows"); n != 2 {
@@ -641,6 +641,12 @@ func TestUpdateKeepsAFileThatTheLibraryLost(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(f.folder(t, w)), "3")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the folder of the refused version stays: %v", err)
+	}
+	// What the refusal asks for repairs the file.
+	f.replaceFile(t, f.olivier, file, "a photo again")
+	do[Window](t, f, f.olivier, "update_window", UpdateInput{Window: w.ID, Files: []File{{Path: "img/b.jpg", FromFile: file}}})
+	if got := reads(t, filepath.Join(f.folder(t, w), "img/b.jpg")); got != "a photo again" {
+		t.Errorf("once replaced, the file holds %q", got)
 	}
 }
 

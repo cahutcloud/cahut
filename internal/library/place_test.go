@@ -82,16 +82,21 @@ func TestPlaceNeedsRoomForACopy(t *testing.T) {
 		t.Errorf("Place on a full disk = %v", err)
 	}
 	disk.Free = free
-	for name, change := range map[string]func() error{
-		"a content cut short": func() error { return os.Truncate(f.s.path(file.UID), 3) },
-		"a content lost":      func() error { return os.Remove(f.s.path(file.UID)) },
+	for name, change := range map[string]func(content string) error{
+		"cut short": func(content string) error { return os.Truncate(content, 3) },
+		"lost":      os.Remove,
 	} {
-		if err := change(); err != nil {
+		f.add(t, f.olivier, "", name+".jpg", "a photo")
+		file, err := f.found(f.olivier, "olivier/"+name+".jpg")
+		if err != nil {
 			t.Fatal(err)
 		}
-		err := f.s.Place(context.Background(), file.UID, file.Size, dst)
+		if err := change(f.s.path(file.UID)); err != nil {
+			t.Fatal(err)
+		}
+		err = f.s.Place(context.Background(), file.UID, file.Size, dst)
 		refused(t, err, "content_lost")
-		if !errors.Is(err, operation.ErrNotFound) || !strings.Contains(err.Error(), "send it again") {
+		if !errors.Is(err, operation.ErrNotFound) || !strings.Contains(err.Error(), "replace it") {
 			t.Errorf("%s: Place = %v", name, err)
 		}
 		if _, err := os.Stat(dst); !errors.Is(err, os.ErrNotExist) {

@@ -290,13 +290,13 @@ func TestThumbnailStops(t *testing.T) {
 	slow := still(1600, 100)
 	ctx, cancel = context.WithCancel(t.Context())
 	given := 0
-	_, err := decode(kindJPEG, &boundReader{ctx, readerFunc(func(p []byte) (int, error) {
+	_, err := decode(kindJPEG, &sipReader{BoundReader{ctx, readerFunc(func(p []byte) (int, error) {
 		n := copy(p, slow[given:])
 		if given += n; given > len(slow)/4 {
 			cancel()
 		}
 		return n, nil
-	})})
+	})}})
 	if !errors.Is(err, context.Canceled) || given > len(slow)/2 {
 		t.Errorf("the decoder goes on for nobody: it read %d bytes of %d, and gives %v", given, len(slow), err)
 	}

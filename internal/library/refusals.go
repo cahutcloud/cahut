@@ -26,7 +26,7 @@ var (
 	// errContentLost refuses a content that is not whole on the disk, as a
 	// power cut may leave it: see content.go.
 	errContentLost = operation.NewRefusal("content_lost", operation.ErrNotFound,
-		"the server does not hold what this file was any more: ask the user to send it again")
+		"the server does not hold what this file was any more: ask the user to replace it")
 	errFileNameTaken = operation.NewRefusalOf[TakenName]("file_name_taken", operation.ErrInvalid,
 		"name {name} is taken in the library of the Room {room}: choose another")
 )

@@ -2726,7 +2726,7 @@ export interface Refusals {
   cahut_not_on_server: CahutDomain;
   /** this Cahut is suspended by the administrators of its server: it keeps everything it holds, and nothing in it can be read or changed until they resume it. Ask the administrators of the Cahut, or, for an AI, tell the person you act for */
   cahut_suspended: null;
-  /** the server does not hold what this file was any more: ask the user to send it again */
+  /** the server does not hold what this file was any more: ask the user to replace it */
   content_lost: null;
   /** the description holds a control character: write it in plain text */
   description_control: null;

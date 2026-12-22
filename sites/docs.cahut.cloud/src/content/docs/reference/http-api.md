@@ -78,7 +78,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `cahut_needs_an_admin` |  | The Cahut needs an administrator: make another person one first |
 | `cahut_not_on_server` | `domain` | No Cahut at {domain} on this server: list_domains gives them |
 | `cahut_suspended` |  | This Cahut is suspended by the administrators of its server: it keeps everything it holds, and nothing in it can be read or changed until they resume it. Ask the administrators of the Cahut, or, for an AI, tell the person you act for |
-| `content_lost` |  | The server does not hold what this file was any more: ask the user to send it again |
+| `content_lost` |  | The server does not hold what this file was any more: ask the user to replace it |
 | `description_control` |  | The description holds a control character: write it in plain text |
 | `description_too_long` | `length`, `limit` | The description has {length} characters: use at most {limit}, a sentence or two |
 | `disk_almost_full` | `free` | The disk of the server is almost full, with {free} MiB free: nothing was added. Ask its administrator to make room, or purge Windows from the trash |

@@ -48,7 +48,7 @@ func (s *Service) Place(ctx context.Context, uid string, size int64, dst string)
 	if err != nil {
 		return err
 	}
-	if _, err := io.CopyN(to, &boundReader{ctx: ctx, r: from}, size); err != nil {
+	if _, err := io.CopyN(to, &BoundReader{Ctx: ctx, R: from}, size); err != nil {
 		to.Close()
 		return err
 	}

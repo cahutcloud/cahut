@@ -203,7 +203,7 @@ func thumbnail(ctx context.Context, r io.ReaderAt, size int64) (width, height in
 	defer func() { <-decoding }()
 	ctx, cancel := context.WithTimeout(ctx, decodeTime)
 	defer cancel()
-	img, err := decode(k, &boundReader{ctx, whole()})
+	img, err := decode(k, &sipReader{BoundReader{ctx, whole()}})
 	if err != nil {
 		return width, height, nil
 	}
@@ -281,19 +281,27 @@ func recovered(err *error) {
 	}
 }
 
-// boundReader stops the decoder that reads it once its context is done. It
-// gives a few bytes at a time, since a few may say a lot: a scan of a JPEG
-// takes less than a hundred to go over an image where nothing changes.
-type boundReader struct {
-	ctx context.Context
-	r   io.Reader
+// BoundReader reads R until Ctx is done: it stops a decoder, or the copy of a
+// large file.
+type BoundReader struct {
+	Ctx context.Context
+	R   io.Reader
 }
 
-func (b *boundReader) Read(p []byte) (int, error) {
-	if err := b.ctx.Err(); err != nil {
+func (b *BoundReader) Read(p []byte) (int, error) {
+	if err := b.Ctx.Err(); err != nil {
 		return 0, err
 	}
-	return b.r.Read(p[:min(len(p), 512)])
+	return b.R.Read(p)
+}
+
+// sipReader is a BoundReader for a decoder. It gives a few bytes at a time,
+// since a few may say a lot: a scan of a JPEG takes less than a hundred to go
+// over an image where nothing changes.
+type sipReader struct{ BoundReader }
+
+func (s *sipReader) Read(p []byte) (int, error) {
+	return s.BoundReader.Read(p[:min(len(p), 512)])
 }
 
 // shrink returns img, whose canvas has the given size, with ThumbSide pixels
