@@ -1,0 +1,190 @@
+package library
+
+import (
+	"bytes"
+	"encoding/binary"
+)
+
+// The markers of a JPEG that Cahut looks at.
+const (
+	markerSOF0 = 0xc0 // of the frame of a baseline image
+	markerSOF2 = 0xc2 // of that of a progressive one
+	markerDHT  = 0xc4
+	markerJPG  = 0xc8 // reserved
+	markerDAC  = 0xcc
+	markerRST0 = 0xd0
+	markerRST7 = 0xd7
+	markerEOI  = 0xd9
+	markerSOS  = 0xda
+	markerDRI  = 0xdd
+	markerAPP0 = 0xe0
+	markerCOM  = 0xfe
+)
+
+// walkJPEG calls visit for each segment of a JPEG, with its marker and
+// where its n bytes are, and returns where the image ends.
+func walkJPEG(src *source, visit func(marker byte, off, n int64) error) (int64, error) {
+	var framed, scanned bool
+	off := int64(2) // after the marker of the start
+	for {
+		if err := src.piece(); err != nil {
+			return 0, err
+		}
+		b, err := src.bytes(off, 2)
+		if err != nil {
+			return 0, err
+		}
+		marker := b[1]
+		switch {
+		case b[0] != 0xff:
+			return 0, errForeign
+		case marker == 0xff: // one that fills
+			off++
+			continue
+		case marker == markerEOI && scanned:
+			return off + 2, nil
+		case marker >= markerSOF0 && marker < markerRST0 && marker != markerJPG:
+			if marker != markerDHT && marker != markerDAC {
+				if framed {
+					return 0, errForeign // an image in several sizes
+				}
+				framed = true
+			}
+		case marker == markerSOS && framed:
+			scanned = true
+		case marker > markerSOS && marker <= markerDRI, marker >= markerAPP0 && marker < markerAPP0+16, marker == markerCOM:
+		default:
+			return 0, errForeign
+		}
+		if b, err = src.bytes(off+2, 2); err != nil {
+			return 0, err
+		}
+		n := int64(binary.BigEndian.Uint16(b)) - 2
+		off += 4
+		if n < 0 || n > src.size-off {
+			return 0, errForeign
+		}
+		if err := visit(marker, off, n); err != nil {
+			return 0, err
+		}
+		off += n
+		if marker == markerSOS {
+			if off, err = endOfScan(src, off); err != nil {
+				return 0, err
+			}
+		}
+	}
+}
+
+// endOfScan returns where the coded data at off ends, at the next marker
+// that is not one of its own.
+func endOfScan(src *source, off int64) (int64, error) {
+	for {
+		b, err := src.some(off, src.size-off)
+		if err != nil {
+			return 0, err
+		}
+		i := bytes.IndexByte(b, 0xff)
+		if i < 0 {
+			off += int64(len(b))
+			continue
+		}
+		off += int64(i)
+		if b, err = src.bytes(off, 2); err != nil {
+			return 0, err
+		}
+		switch next := b[1]; {
+		case next == 0, next >= markerRST0 && next <= markerRST7:
+			off += 2
+		case next == 0xff:
+			off++
+		default:
+			return off, nil
+		}
+	}
+}
+
+// eraseJPEG erases from a JPEG every segment that holds something else than
+// the image, its colors and what cleanExif keeps, and returns where the
+// image ends. An erased segment keeps its marker and its length, over
+// zeros, which no reader takes for anything.
+func eraseJPEG(src *source, e *eraser) (int64, error) {
+	return walkJPEG(src, func(marker byte, off, n int64) error {
+		if marker < markerAPP0 {
+			return nil
+		}
+		b, err := src.bytes(off, min(n, 12))
+		if err != nil {
+			return err
+		}
+		is := func(app byte, name string) bool {
+			return marker == markerAPP0+app && bytes.HasPrefix(b, []byte(name))
+		}
+		switch {
+		case is(0, "JFIF\x00"), is(2, "ICC_PROFILE\x00"), is(14, "Adobe"):
+			return nil
+		case is(1, exifPrefix):
+			_, err := e.exif(src, off, n)
+			return err
+		}
+		return e.zero(off, n)
+	})
+}
+
+// readJPEG reads what decoding a JPEG takes. It fails on one that is not
+// whole.
+func readJPEG(src *source) (picture, error) {
+	p := picture{orientation: 1}
+	var turned bool
+	_, err := walkJPEG(src, func(marker byte, off, n int64) error {
+		switch {
+		case marker == markerSOS:
+			p.scans++
+		case marker == markerAPP0+1 && !turned:
+			b, err := src.copied(off, n)
+			if err != nil {
+				return err
+			}
+			if turned = bytes.HasPrefix(b, []byte(exifPrefix)); turned {
+				p.orientation = orientation(b)
+			}
+		case marker >= markerSOF0 && marker < markerRST0 && marker != markerDHT && marker != markerDAC:
+			b, err := src.bytes(off, n)
+			if err != nil {
+				return err
+			}
+			p.perPixel, err = sampling(b, marker == markerSOF2)
+			return err
+		}
+		return nil
+	})
+	return p, err
+}
+
+// sampling returns how many bytes the decoder holds for each pixel of the
+// JPEG whose frame is b.
+func sampling(b []byte, progressive bool) (float64, error) {
+	if len(b) < 6 || len(b) != 6+3*int(b[5]) || b[5] == 0 {
+		return 0, errForeign
+	}
+	colors := b[6:]
+	var values, h, v int
+	for c := colors; len(c) > 0; c = c[3:] {
+		ch, cv := int(c[1]>>4), int(c[1]&15)
+		if ch == 0 || cv == 0 {
+			return 0, errForeign
+		}
+		values, h, v = values+ch*cv, max(h, ch), max(v, cv)
+	}
+	// The colors of a photo mostly have fewer values than its light. The
+	// decoder keeps them so in the usual cases, and spreads them in others.
+	coded := float64(values) / float64(h*v)
+	held := float64(b[5])
+	if b[5] == 3 && int(colors[1]) == h<<4|v && colors[4] == colors[7] && v <= 2*int(colors[4]&15) {
+		held = coded
+	}
+	if progressive {
+		held += 4 * coded // the coefficients of every scan, until the last
+	}
+	return held, nil
+}
