@@ -163,8 +163,13 @@ func (s *Server) callAPI(w http.ResponseWriter, r *http.Request, reg *operation.
 	var err error
 	if info.Visitors {
 		// Signing in takes no session; it is limited by address, on top of
-		// the limits by handle that the operation applies.
-		if !s.visitors.allow(clientKey(r)) {
+		// the limits by handle that the operation applies. What is called
+		// for each file counts with the parts of the files.
+		calls := s.visitors
+		if info.PerFile {
+			calls = s.uploads
+		}
+		if !calls.allow(clientKey(r)) {
 			apiRefusal(w, http.StatusTooManyRequests, errAddressLimit)
 			return
 		}

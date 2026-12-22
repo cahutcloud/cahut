@@ -35,11 +35,11 @@ type Limits struct {
 	Rooms            *int64 `json:"rooms,omitempty" jsonschema:"how many team Rooms the Cahut may have, or in an individual Cahut how many Rooms beside the personal ones; personal Rooms come with their person and do not count"`
 	Windows          *int64 `json:"windows,omitempty" jsonschema:"how many Windows out of the trash the Cahut may hold"`
 	WindowsPerRoom   *int64 `json:"windows_per_room,omitempty" jsonschema:"how many Windows out of the trash each Room may hold, personal Rooms included"`
-	Disk             *int64 `json:"disk,omitempty" jsonschema:"how many bytes the Cahut may keep: every version of every Window, those in the trash included, their data with its copies, and both versions of every skill"`
+	Disk             *int64 `json:"disk,omitempty" jsonschema:"how many bytes the Cahut may keep: every version of every Window, those in the trash included, their data with its copies, both versions of every skill, and the files of the libraries, each once"`
 	DataPerWindow    *int64 `json:"data_per_window,omitempty" jsonschema:"how many bytes the data of each Window may hold, its copies apart, up to 100 MiB"`
 	RoomsPerPerson   *int64 `json:"rooms_per_person,omitempty" jsonschema:"in an individual Cahut, how many Rooms each person may have beside their personal Room"`
 	WindowsPerPerson *int64 `json:"windows_per_person,omitempty" jsonschema:"in an individual Cahut, how many Windows out of the trash each person may hold, over their Rooms"`
-	DiskPerPerson    *int64 `json:"disk_per_person,omitempty" jsonschema:"in an individual Cahut, how many bytes the Windows and the skills of each person may keep, every version included"`
+	DiskPerPerson    *int64 `json:"disk_per_person,omitempty" jsonschema:"in an individual Cahut, how many bytes the Windows, the skills and the files of each person may keep, every version included"`
 }
 
 // NearPercent is the share of a limit, in percent, from which a Cahut warns
@@ -65,7 +65,8 @@ type Usage struct {
 	Admins  int64 `json:"admins" jsonschema:"administrators who are not disabled"`
 	Rooms   int64 `json:"rooms" jsonschema:"team Rooms, or in an individual Cahut the Rooms beside the personal ones"`
 	Windows int64 `json:"windows" jsonschema:"Windows out of the trash"`
-	Disk    int64 `json:"disk" jsonschema:"bytes of every version of every Window, those in the trash included, of their data, and of both versions of every skill"`
+	Disk    int64 `json:"disk" jsonschema:"bytes of every version of every Window, those in the trash included, of their data, of both versions of every skill, and of the files of the libraries"`
+	Files   int64 `json:"files_disk" jsonschema:"the share of disk that the files of the libraries take: each once, for as long as a library, an upload or a version of a Window keeps it"`
 }
 
 // PersonUsage is what a person of an individual Cahut holds, as the limits
@@ -73,7 +74,8 @@ type Usage struct {
 type PersonUsage struct {
 	Rooms   int64 `json:"rooms" jsonschema:"Rooms beside the personal one"`
 	Windows int64 `json:"windows" jsonschema:"Windows out of the trash, over their Rooms"`
-	Disk    int64 `json:"disk" jsonschema:"bytes of every version of the Windows of their Rooms, those in the trash included, of their data, and of their skills"`
+	Disk    int64 `json:"disk" jsonschema:"bytes of every version of the Windows of their Rooms, those in the trash included, of their data, of their skills, and of the files of their libraries"`
+	Files   int64 `json:"files_disk" jsonschema:"the share of disk that the files of their libraries take: each once, for as long as a library, an upload or a version of a Window keeps it"`
 }
 
 // Settings are the settings of a Cahut, with what it holds.
@@ -153,8 +155,9 @@ func Use(ctx context.Context, tx *sql.Tx) (Usage, error) {
 		  (SELECT count(*) FROM users WHERE disabled_at IS NULL),
 		  (SELECT count(*) FROM users WHERE disabled_at IS NULL AND role = 'admin'),
 		  (SELECT count(*) FROM rooms WHERE kind = 'team'),
-		  (SELECT count(*) FROM windows WHERE trashed_at IS NULL)`).
-		Scan(&u.People, &u.Admins, &u.Rooms, &u.Windows)
+		  (SELECT count(*) FROM windows WHERE trashed_at IS NULL),
+		  (`+filesDisk+`)`).
+		Scan(&u.People, &u.Admins, &u.Rooms, &u.Windows, &u.Files)
 	if err != nil {
 		return Usage{}, err
 	}
@@ -163,7 +166,8 @@ func Use(ctx context.Context, tx *sql.Tx) (Usage, error) {
 }
 
 // UseOf returns what the person userID holds over the Rooms they are in,
-// which in an individual Cahut are theirs alone.
+// which in an individual Cahut are theirs alone. A file counts once, whether
+// a library, an upload or several versions of Windows keep it.
 func UseOf(ctx context.Context, tx *sql.Tx, userID int64) (PersonUsage, error) {
 	var u PersonUsage
 	err := tx.QueryRowContext(ctx, `
@@ -173,8 +177,14 @@ func UseOf(ctx context.Context, tx *sql.Tx, userID int64) (PersonUsage, error) {
 		  (SELECT coalesce(sum(v.size), 0) FROM window_versions v JOIN windows w ON w.id = v.window_id
 		     JOIN room_members m ON m.room_id = w.room_id WHERE m.user_id = ?1)
 		  + (SELECT coalesce(sum(w.data_size), 0) FROM windows w JOIN room_members m ON m.room_id = w.room_id WHERE m.user_id = ?1)
-		  + (SELECT coalesce(sum(v.size), 0) FROM skill_versions v JOIN skills s ON s.id = v.skill_id WHERE s.owner_id = ?1)`, userID).
-		Scan(&u.Rooms, &u.Windows, &u.Disk)
+		  + (SELECT coalesce(sum(v.size), 0) FROM skill_versions v JOIN skills s ON s.id = v.skill_id WHERE s.owner_id = ?1),
+		  (SELECT coalesce(sum(size), 0) FROM library_contents WHERE id IN (
+		     SELECT f.content_id FROM library_files f JOIN room_members m ON m.room_id = f.room_id WHERE m.user_id = ?1
+		     UNION ALL SELECT u.content_id FROM library_uploads u JOIN room_members m ON m.room_id = u.room_id WHERE m.user_id = ?1
+		     UNION ALL SELECT s.content_id FROM window_files s JOIN windows w ON w.id = s.window_id
+		       JOIN room_members m ON m.room_id = w.room_id WHERE m.user_id = ?1))`, userID).
+		Scan(&u.Rooms, &u.Windows, &u.Disk, &u.Files)
+	u.Disk += u.Files
 	return u, err
 }
 
@@ -226,15 +236,21 @@ func Read(ctx context.Context, tx *sql.Tx, userID int64, admin bool) (Settings, 
 	return s, nil
 }
 
+// filesDisk adds up the files of the libraries: a content has one row,
+// whatever keeps it, with the size that its upload announced until it ends.
+// See docs/adr/0067-a-library-of-files-in-each-room.md.
+const filesDisk = "SELECT coalesce(sum(size), 0) FROM library_contents"
+
 // disk returns the bytes that the Cahut keeps, as the limit of its disk
 // counts them: the sizes that the database records for each version of a
-// Window, for its data with its copies, and for each version of a skill.
-// See docs/adr/0064-the-skills-of-a-cahut.md.
+// Window, for its data with its copies, for each version of a skill, and
+// for each file of a library. See docs/adr/0064-the-skills-of-a-cahut.md.
 func disk(ctx context.Context, tx *sql.Tx) (int64, error) {
 	var n int64
 	err := tx.QueryRowContext(ctx, `SELECT (SELECT coalesce(sum(size), 0) FROM window_versions)
 		+ (SELECT coalesce(sum(data_size), 0) FROM windows)
-		+ (SELECT coalesce(sum(size), 0) FROM skill_versions)`).Scan(&n)
+		+ (SELECT coalesce(sum(size), 0) FROM skill_versions)
+		+ (`+filesDisk+`)`).Scan(&n)
 	return n, err
 }
 

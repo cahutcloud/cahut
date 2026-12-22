@@ -1,0 +1,318 @@
+package library
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
+
+	"cahut.cloud/internal/account"
+	"cahut.cloud/internal/operation"
+	"cahut.cloud/internal/room"
+	"cahut.cloud/internal/settings"
+	"cahut.cloud/internal/store"
+)
+
+const (
+	// defaultLimit is how many files list_files gives when it is not told.
+	defaultLimit = 100
+	// maxWords is the most words that a search takes, as that of Windows.
+	maxWords = 10
+)
+
+// File describes a file of a library.
+type File struct {
+	File     string    `json:"file" jsonschema:"its Room and its name, as from_file takes it"`
+	Type     string    `json:"type"`
+	Size     int64     `json:"size"`
+	Width    int       `json:"width,omitempty"`
+	Height   int       `json:"height,omitempty"`
+	Duration float64   `json:"duration,omitempty" jsonschema:"seconds"`
+	Warning  string    `json:"warning,omitempty" jsonschema:"heic or hevc: most browsers do not show it"`
+	Located  bool      `json:"located,omitempty" jsonschema:"it may still say where it was taken"`
+	Changed  time.Time `json:"changed_at"`
+	Windows  []string  `json:"windows,omitempty" jsonschema:"the Windows that show it"`
+}
+
+// ListInput is the input of list_files.
+type ListInput struct {
+	Room  string `json:"room,omitempty" jsonschema:"the Room whose files to list: the personal Room when it is empty"`
+	Query string `json:"query,omitempty" jsonschema:"words to search in the names, such as team 4213; accents and case do not count"`
+	Limit int    `json:"limit,omitempty" jsonschema:"how many files, 100 by default, at most 2000"`
+}
+
+// List is the output of list_files.
+type List struct {
+	Files []File `json:"files"`
+	Total int    `json:"total" jsonschema:"how many files the library holds, or the query finds, those beyond the limit included"`
+	Size  int64  `json:"size" jsonschema:"what these files weigh together, in bytes, those beyond the limit included"`
+}
+
+// RenameFileInput is the input of rename_file.
+type RenameFileInput struct {
+	File string `json:"file" jsonschema:"the file, as room/name"`
+	Name string `json:"name" jsonschema:"its new name, such as team.jpg"`
+}
+
+// DeleteFileInput is the input of delete_file.
+type DeleteFileInput struct {
+	File    string     `json:"file" jsonschema:"the file, as room/name"`
+	Changed *time.Time `json:"changed_at,omitempty" jsonschema:"its changed_at, as list_files gave it: a file that changed since is not deleted"`
+}
+
+// DeletedFile is the output of delete_file.
+type DeletedFile struct {
+	File  string `json:"file"`
+	Freed bool   `json:"freed" jsonschema:"whether its space is free again: false while a Window shows it, which keeps it"`
+}
+
+func (s *Service) registerFiles(r *operation.Registry) {
+	operation.Register(r, &operation.Op[ListInput, List]{
+		Name:        "list_files",
+		Title:       "List the files of a Room",
+		Description: "List the photos, videos, PDFs and other files that people sent to a Room of this Cahut, the latest first.",
+		ReadOnly:    true,
+		PeopleOnly:  true,
+		Run:         s.list,
+	})
+	operation.Register(r, &operation.Op[RenameFileInput, File]{
+		Name:        "rename_file",
+		Title:       "Rename a file",
+		Description: "Change the name of a file in the library of its Room. The Windows that show it stay as they are.",
+		PeopleOnly:  true,
+		Run:         s.rename,
+	})
+	operation.Register(r, &operation.Op[DeleteFileInput, DeletedFile]{
+		Name:        "delete_file",
+		Title:       "Delete a file",
+		Description: "Delete a file from the library of its Room, for good. The Windows that show it keep it.",
+		Destructive: true,
+		PeopleOnly:  true,
+		Run:         s.delete,
+	})
+}
+
+// described starts the queries of describe and of list, whose rows scan
+// reads.
+const described = `
+	SELECT r.name || '/' || f.name, c.type, c.size, coalesce(c.width, 0), coalesce(c.height, 0), coalesce(c.duration_ms, 0),
+		c.warning, c.located, f.changed_at
+	FROM library_files f JOIN rooms r ON r.id = f.room_id JOIN library_contents c ON c.id = f.content_id `
+
+// scan reads a file from a row of described.
+func scan(row interface{ Scan(...any) error }) (File, error) {
+	var f File
+	var ms int64
+	var changed string
+	if err := row.Scan(&f.File, &f.Type, &f.Size, &f.Width, &f.Height, &ms, &f.Warning, &f.Located, &changed); err != nil {
+		return File{}, err
+	}
+	f.Duration = float64(ms) / 1000
+	var err error
+	f.Changed, err = store.ParseTime(changed)
+	return f, err
+}
+
+// describe returns the file id as the operations of the library give it.
+func describe(ctx context.Context, q account.RowQuerier, id int64) (File, error) {
+	return scan(q.QueryRowContext(ctx, described+"WHERE f.id = ?", id))
+}
+
+// Found is a file of a library that a call names.
+type Found struct {
+	ID, Content, Size int64
+	UID, Name, Type   string // the UID is that of its content
+	Thumbnail         bool   // it has one
+}
+
+// Find returns the file that ref names, as room/name, in a Room that the
+// person the call acts for is in, and that their AI reaches.
+//
+// The name may be written in another case or Unicode form than the library
+// has it, or as the file was called when it was sent, before cleanName. What
+// opens the content answers when its file is not on the disk: see content.go.
+func Find(ctx context.Context, c *operation.Call, ref string) (Found, error) {
+	_, f, err := locate(ctx, c, ref)
+	return f, err
+}
+
+// locate returns the file that ref names, as Find does, with its Room.
+func locate(ctx context.Context, c *operation.Call, ref string) (room.Access, Found, error) {
+	in, name, ok := strings.Cut(ref, "/")
+	if !ok || in == "" {
+		return room.Access{}, Found{}, operation.Invalidf("file %q: give its Room and its name, as list_files does, such as marketing/team.jpg", ref)
+	}
+	a, err := room.Require(ctx, c, in, room.Member)
+	if err != nil {
+		return room.Access{}, Found{}, err
+	}
+	var f Found
+	err = c.Tx.QueryRowContext(ctx, `
+		SELECT f.id, f.content_id, c.size, c.uid, f.name, c.type, c.thumbnail
+		FROM library_files f JOIN library_contents c ON c.id = f.content_id
+		WHERE f.room_id = ? AND f.name_key = ?`, a.ID, nameKey(clean(name))).
+		Scan(&f.ID, &f.Content, &f.Size, &f.UID, &f.Name, &f.Type, &f.Thumbnail)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = errFileNotFound(NamedFile{File: operation.Quoted(ref)})
+	}
+	return a, f, err
+}
+
+// change returns the file that ref names, with its Room, for an operation
+// that changes it, whose Logbook entry then names both.
+func change(ctx context.Context, c *operation.Call, ref string) (room.Access, Found, error) {
+	c.Log(ref, "")
+	a, f, err := locate(ctx, c, ref)
+	if a.ID != 0 {
+		c.InRoom(a.ID)
+	}
+	if err == nil {
+		c.Log(a.Name+"/"+f.Name, settings.Bytes(f.Size))
+	}
+	return a, f, err
+}
+
+// roomOf returns the name of the Room that a call names, or that of the
+// personal Room of its person, which bears their handle.
+func roomOf(c *operation.Call, name string) string {
+	return cmp.Or(name, c.Actor.Handle)
+}
+
+func (s *Service) list(ctx context.Context, c *operation.Call, in ListInput) (List, error) {
+	limit := cmp.Or(in.Limit, defaultLimit)
+	if limit < 1 || limit > MaxFiles {
+		return List{}, operation.Invalidf("limit %d: use 1 to %d", limit, MaxFiles)
+	}
+	c.Log(roomOf(c, in.Room), "")
+	a, err := room.Require(ctx, c, roomOf(c, in.Room), room.Member)
+	if err != nil {
+		return List{}, err
+	}
+	c.InRoom(a.ID)
+	// A library is small enough to read whole, and SQLite knows neither the
+	// accents nor the case of most letters.
+	rows, err := c.Tx.QueryContext(ctx, described+"WHERE f.room_id = ? ORDER BY f.changed_at DESC, f.id DESC", a.ID)
+	if err != nil {
+		return List{}, err
+	}
+	defer rows.Close()
+	list, words := List{Files: []File{}}, wordsOf(in.Query)
+	for rows.Next() {
+		f, err := scan(rows)
+		if err != nil {
+			return List{}, err
+		}
+		if !holds(strings.TrimPrefix(f.File, a.Name+"/"), words) {
+			continue
+		}
+		list.Total++
+		list.Size += f.Size
+		if len(list.Files) < limit {
+			list.Files = append(list.Files, f)
+		}
+	}
+	detail := fmt.Sprintf("%d files", len(list.Files))
+	if len(words) > 0 {
+		detail = fmt.Sprintf("query %q; %s", strings.TrimSpace(in.Query), detail)
+	}
+	c.Log(a.Name, detail)
+	return list, rows.Err()
+}
+
+// wordsOf returns what a search for query looks for, anywhere in the names:
+// each of its words, whatever stands between them, for a name joins its
+// words with spaces, hyphens or underscores. An emoji is a word. A query
+// that holds none looks for its own characters.
+func wordsOf(query string) []string {
+	query = fold(strings.TrimSpace(query))
+	words := strings.FieldsFunc(query, func(r rune) bool { return !unicode.In(r, unicode.L, unicode.N, unicode.M, unicode.So) })
+	if len(words) == 0 && query != "" {
+		return []string{query}
+	}
+	return words[:min(len(words), maxWords)]
+}
+
+// holds reports whether name holds each of words, as wordsOf returns them.
+func holds(name string, words []string) bool {
+	name = fold(name)
+	for _, w := range words {
+		if !strings.Contains(name, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// fold returns s as a search compares it: in lowercase, without its accents.
+func fold(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Mn, r) {
+			return -1
+		}
+		return lower(r)
+	}, norm.NFD.String(s))
+}
+
+func (s *Service) rename(ctx context.Context, c *operation.Call, in RenameFileInput) (File, error) {
+	a, f, err := change(ctx, c, in.File)
+	if err != nil {
+		return File{}, err
+	}
+	name := clean(in.Name)
+	if name == "" {
+		return File{}, account.NameEmpty
+	}
+	c.Log(a.Name+"/"+f.Name, "to "+a.Name+"/"+name+", "+settings.Bytes(f.Size))
+	// Its own name in another case is free for it.
+	var taken bool
+	err = c.Tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM library_files WHERE room_id = ? AND name_key = ? AND id != ?)",
+		a.ID, nameKey(name), f.ID).Scan(&taken)
+	if err != nil {
+		return File{}, err
+	}
+	if taken {
+		return File{}, errFileNameTaken(TakenName{Name: operation.Quoted(name), Room: a.Name})
+	}
+	// changed_at stays: it says when what the file holds came, and a new name
+	// does not make it the latest.
+	if _, err := c.Tx.ExecContext(ctx, "UPDATE library_files SET name = ?, name_key = ? WHERE id = ?", name, nameKey(name), f.ID); err != nil {
+		return File{}, err
+	}
+	return describe(ctx, c.Tx, f.ID)
+}
+
+func (s *Service) delete(ctx context.Context, c *operation.Call, in DeleteFileInput) (DeletedFile, error) {
+	a, f, err := change(ctx, c, in.File)
+	if err != nil {
+		return DeletedFile{}, err
+	}
+	if in.Changed != nil {
+		now, err := describe(ctx, c.Tx, f.ID)
+		if err != nil {
+			return DeletedFile{}, err
+		}
+		// As precise as the column, whose time list_files gives.
+		if store.FormatTime(*in.Changed) != store.FormatTime(now.Changed) {
+			return DeletedFile{}, errFileChanged(NamedFile{File: operation.Quoted(in.File)})
+		}
+	}
+	// The uploads that would replace it go with it, and what they sent too.
+	if _, err := c.Tx.ExecContext(ctx, "DELETE FROM library_files WHERE id = ?", f.ID); err != nil {
+		return DeletedFile{}, err
+	}
+	if err := s.Collect(ctx, c); err != nil {
+		return DeletedFile{}, err
+	}
+	out := DeletedFile{File: a.Name + "/" + f.Name}
+	err = c.Tx.QueryRowContext(ctx, "SELECT NOT EXISTS (SELECT 1 FROM library_contents WHERE id = ?)", f.Content).Scan(&out.Freed)
+	if err == nil && !out.Freed {
+		c.Log(out.File, settings.Bytes(f.Size)+", which a Window keeps")
+	}
+	return out, err
+}

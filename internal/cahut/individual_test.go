@@ -176,7 +176,7 @@ func TestLimitsPerPerson(t *testing.T) {
 	if _, err := l.setKind("", settings.Limits{DiskPerPerson: n(100)}); err != nil {
 		t.Fatal(err)
 	}
-	l.refused(l.publish(bob, "bob-projects", "Notes", 30), "your Windows keep 80 bytes, and 30 bytes more would take them past the limit of each person")
+	l.refused(l.publish(bob, "bob-projects", "Notes", 30), "your Windows and your files keep 80 bytes, and 30 bytes more would take them past the limit of each person")
 	l.ok(l.publish(bob, "bob-projects", "Notes", 20), "publish 20 bytes, up to the limit")
 
 	// A refusal for a limit of the whole Cahut gives a member no count.

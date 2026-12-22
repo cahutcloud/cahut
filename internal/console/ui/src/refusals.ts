@@ -5,7 +5,7 @@
 // sentence in both languages here, or the build fails. See
 // docs/adr/0037-refusals-with-a-code-for-the-console.md.
 import type { Refusals } from "./api.gen";
-import { de, locale, plural, words } from "./i18n";
+import { bytes, de, locale, plural, words } from "./i18n";
 
 /** A sentence for each code: a string, or a function of its values. */
 type Sentences = { [C in keyof Refusals]: Refusals[C] extends null ? string : (v: Refusals[C]) => string };
@@ -39,6 +39,36 @@ function field(link: string): string {
 	return french ? fields.inFrench(name) : name;
 }
 
+// What a refusal of the limits of the disk tells its reader to do: what to
+// delete, for a skill or for anything else, then who gives a higher limit.
+const disk = words({
+	en: {
+		room: (remedy: string) =>
+			`delete ${remedy === "skills" ? "a skill, or files" : "files"} that no Window shows, delete Windows in the trash for good, or`,
+		ask: (who: string): string =>
+			who === "self"
+				? "raise the limit"
+				: who === "server"
+					? "ask the administrators of the server for a higher limit"
+					: "ask an administrator of the Cahut about a higher limit",
+	},
+	fr: {
+		room: (remedy) =>
+			`supprimez ${remedy === "skills" ? "un skill, ou des fichiers" : "des fichiers"} qu'aucune Window ne montre, supprimez définitivement des Windows de la corbeille, ou`,
+		ask: (who) =>
+			who === "self"
+				? "relevez la limite"
+				: who === "server"
+					? "demandez une limite plus haute aux administrateurs du serveur"
+					: "demandez une limite plus haute à un administrateur de la Cahut",
+	},
+});
+
+/** What to do about a refusal of the limits of the disk. */
+function makeRoom(v: { remedy: string; ask: string }): string {
+	return `${disk.room(v.remedy)} ${disk.ask(v.ask)}`;
+}
+
 /** The day and the time of an instant that the server gives, as people read it. */
 function when(at: string): string {
 	return new Date(at).toLocaleString(locale, { dateStyle: "long", timeStyle: "short" });
@@ -54,18 +84,28 @@ const said = words<Sentences>({
 				? `You are the only owner of the Room ${v.rooms}, which has other members: give it another owner, or delete it, first.`
 				: `You are the only owner of ${plural(v.count, "Room", "Rooms")} that have other members (${v.rooms}): give each another owner, or delete it, first.`,
 		activation_link_gone: "This activation link is unknown, used or expired: ask an administrator of the Cahut for a new one.",
+		cahut_disk_limit: (v) =>
+			`This Cahut keeps ${bytes(v.used)}, and ${bytes(v.added)} more would take it past its limit of ${bytes(v.limit)}: ${makeRoom(v)}.`,
+		cahut_disk_no_room: (v) =>
+			`This Cahut has no room for ${bytes(v.added)} more, under the limit that the administrators of its server set: ${makeRoom(v)}.`,
 		cahut_needs_an_admin: "The Cahut needs an administrator: make another person one first.",
 		cahut_not_on_server: (v) => `This server holds no Cahut at ${v.domain}: it may have moved to another domain.`,
 		cahut_suspended:
 			"This Cahut is suspended by the administrators of its server. It keeps everything it holds, and opens again once they resume it: ask its administrators.",
 		description_control: "The description holds a control character: write it in plain text.",
 		description_too_long: (v) => `The description has ${v.length} characters: use at most ${v.limit}, a sentence or two.`,
+		disk_almost_full: (v) => `The disk of the server is almost full, with ${v.free} MiB free: ask its administrator to make room.`,
 		email_already_yours: (v) => `${v.email} is already your e-mail address.`,
 		email_link_gone: "This link is unknown, used or expired: change your address again from your account.",
 		email_taken: (v) => `${v.email} is already the e-mail address of another person of this Cahut.`,
 		every_window_too_long:
 			"A skill for every Window holds a SKILL.md of 16 KiB at most, since AIs receive it whole when they publish a Window: shorten it, and move the details into its files.",
 		every_window_too_many: "Three skills of this Cahut are for every Window already, the most there may be: take the mark off one of them first.",
+		file_changed: (v) => `The file "${v.file}" changed in the meantime: look at it again.`,
+		file_empty: "This file is empty: a library takes files that hold something.",
+		file_name_taken: (v) => `The name "${v.name}" is taken by another file of the Room ${v.room}: choose another.`,
+		file_not_found: (v) => `There is no file "${v.file}": it may have been renamed or deleted.`,
+		file_too_large: "This file is too large: a file holds 500 MB at most.",
 		handle_invalid: (v) =>
 			`"${v.handle}" cannot be a handle: use 2 to 32 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or a digit.`,
 		handle_knocks_waiting:
@@ -92,6 +132,7 @@ const said = words<Sentences>({
 		key_has_spaces: "The Key starts or ends with a space.",
 		legal_link_in_french_only: (v) => `${field(v.link)}: give the address of the page for the other languages too.`,
 		legal_link_invalid: (v) => `${field(v.link)}: give the address of a page, which starts with https://, or leave the field empty.`,
+		library_full: "This library is full: it holds 2,000 files at most, those on their way included. Delete some before you add others.",
 		listing_invalid: () =>
 			"Give the address of the listing of this Cahut in the directory of Claude, which starts with https://claude.ai/directory/, or leave the field empty.",
 		key_too_long: (v) => `The Key has more than ${plural(v.limit, "character", "characters")}.`,
@@ -101,8 +142,13 @@ const said = words<Sentences>({
 		no_mail: "This Cahut sends no e-mail: an administrator of the Cahut sets its relay first, on the page E-mail of the console.",
 		no_mail_to_invite: "This Cahut sends no e-mail: give them the address of the Window yourself, with its Key if it has one.",
 		no_password_link: "This Cahut sends no e-mail: an administrator of the Cahut can give you a new link.",
+		not_in_room: (v) => `You are not in the Room ${v.room}: only its members have access to it, and the owners of a team Room can add you.`,
 		password_too_long: (v) => `The password has ${plural(v.length, "character", "characters")}: use at most ${v.limit}.`,
 		password_too_short: (v) => `The password has ${plural(v.length, "character", "characters")}: use at least ${v.limit}.`,
+		person_disk_limit: (v) =>
+			v.person === ""
+				? `Your Windows and your files keep ${bytes(v.used)}, and ${bytes(v.added)} more would take them past your limit of ${bytes(v.limit)}: ${makeRoom(v)}.`
+				: `The Windows and the files of ${v.person} keep ${bytes(v.used)}, and ${bytes(v.added)} more would take them past the limit of each person, ${bytes(v.limit)}: ${makeRoom(v)}.`,
 		room_name_invalid: (v) =>
 			`"${v.name}" cannot be the name of a Room: use 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or a digit.`,
 		room_name_reserved: (v) => `The name "${v.name}" is reserved: it names a page of every Cahut.`,
@@ -112,6 +158,7 @@ const said = words<Sentences>({
 		report_decided: (v) => `Report ${v.report} is decided already: it no longer waits.`,
 		report_note_too_long: (v) => `Keep the note to ${plural(v.limit, "character", "characters")}.`,
 		room_needs_an_owner: (v) => `The Room ${v.room} needs an owner: make another person one first.`,
+		room_not_found: (v) => `There is no Room "${v.room}" among yours: it may have been deleted, or you may have left it.`,
 		server_account_disabled: "This account is disabled: another administrator of the server can enable it.",
 		server_activation_link_gone:
 			"This activation link is unknown, used or expired: ask another administrator of the server for a new one, or run cahut admin link on the server.",
@@ -157,6 +204,7 @@ const said = words<Sentences>({
 		too_many_share_links_today: (v) =>
 			`You and your AIs made ${plural(v.made, "share link", "share links")} in the last 24 hours, and ${v.limit} is the most: make the rest later.`,
 		too_many_sign_ins_at_once: "Too many sign-ins at once: try again in a few seconds.",
+		upload_ended: "This upload is over: it was canceled, it was left for too long, or the file it would replace was deleted. Send the file again.",
 		window_name_invalid: (v) =>
 			`"${v.name}" cannot be the name of a Window: use 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or a digit.`,
 		window_author_only: (v) => `Only the author of this Window, ${v.author}, can keep it for themself.`,
@@ -181,18 +229,29 @@ const said = words<Sentences>({
 				: `Vous êtes la seule personne propriétaire de ${plural(v.count, "Room", "Rooms")} qui ont d'autres membres (${v.rooms}) : donnez d'abord à chacune une autre personne propriétaire, ou supprimez-la.`,
 		activation_link_gone:
 			"Ce lien d'activation est inconnu, déjà utilisé ou expiré : demandez-en un nouveau à un administrateur de la Cahut.",
+		cahut_disk_limit: (v) =>
+			`Cette Cahut occupe ${bytes(v.used)}, et y ajouter ${bytes(v.added)} dépasserait sa limite de ${bytes(v.limit)} : ${makeRoom(v)}.`,
+		cahut_disk_no_room: (v) =>
+			`Cette Cahut n'a pas la place pour ${bytes(v.added)} de plus, sous la limite fixée par les administrateurs de son serveur : ${makeRoom(v)}.`,
 		cahut_needs_an_admin: "La Cahut a besoin d'un administrateur : faites d'abord d'une autre personne un administrateur.",
 		cahut_not_on_server: (v) => `Ce serveur ne tient aucune Cahut à ${v.domain} : elle a peut-être changé de domaine.`,
 		cahut_suspended:
 			"Cette Cahut est suspendue par les administrateurs de son serveur. Elle garde tout ce qu'elle contient, et rouvre dès qu'ils la réactivent : demandez à ses administrateurs.",
 		description_control: "La description contient un caractère de contrôle : écrivez-la en texte simple.",
 		description_too_long: (v) => `La description fait ${v.length} caractères : ${v.limit} au plus, une phrase ou deux.`,
+		disk_almost_full: (v) =>
+			`Le disque du serveur est presque plein, avec ${v.free} Mio libres : demandez à son administrateur de faire de la place.`,
 		email_already_yours: (v) => `${v.email} est déjà votre adresse e-mail.`,
 		email_link_gone: "Ce lien est inconnu, déjà utilisé ou expiré : changez à nouveau votre adresse depuis votre compte.",
 		email_taken: (v) => `${v.email} est déjà l'adresse e-mail d'une autre personne de cette Cahut.`,
 		every_window_too_long:
 			"Un skill pour chaque Window tient dans un SKILL.md de 16 Kio au plus, car les IA le reçoivent en entier quand elles publient une Window : raccourcissez-le, et mettez les détails dans ses fichiers.",
 		every_window_too_many: "Trois skills de cette Cahut sont déjà pour chaque Window, le plus qu'il puisse y en avoir : retirez d'abord la marque de l'un d'eux.",
+		file_changed: (v) => `Le fichier « ${v.file} » a changé entre-temps : regardez-le de nouveau.`,
+		file_empty: "Ce fichier est vide : une bibliothèque prend des fichiers qui contiennent quelque chose.",
+		file_name_taken: (v) => `Le nom « ${v.name} » est déjà pris par un autre fichier de la Room ${v.room} : choisissez-en un autre.`,
+		file_not_found: (v) => `Il n'y a pas de fichier « ${v.file} » : il a peut-être été renommé ou supprimé.`,
+		file_too_large: "Ce fichier est trop gros : un fichier fait 500 Mo au plus.",
 		handle_invalid: (v) =>
 			`« ${v.handle} » ne peut pas être un identifiant : utilisez de 2 à 32 lettres minuscules, chiffres et tirets, en commençant par une lettre et en finissant par une lettre ou un chiffre.`,
 		handle_knocks_waiting:
@@ -219,6 +278,8 @@ const said = words<Sentences>({
 		key_has_spaces: "La Key commence ou finit par un espace.",
 		legal_link_in_french_only: (v) => `${field(v.link)} : donnez aussi l'adresse de la page pour les autres langues.`,
 		legal_link_invalid: (v) => `${field(v.link)} : donnez l'adresse d'une page, qui commence par https://, ou laissez le champ vide.`,
+		library_full:
+			"Cette bibliothèque est pleine : elle contient 2 000 fichiers au plus, envois en cours compris. Supprimez-en avant d'en ajouter d'autres.",
 		listing_invalid: () =>
 			"Donnez l'adresse de la fiche de cette Cahut dans l'annuaire de Claude, qui commence par https://claude.ai/directory/, ou laissez le champ vide.",
 		key_too_long: (v) => `La Key a plus de ${plural(v.limit, "caractère", "caractères")}.`,
@@ -229,8 +290,13 @@ const said = words<Sentences>({
 		no_mail: "Cette Cahut n'envoie pas d'e-mail : un administrateur de la Cahut doit d'abord régler son relais, sur la page E-mail de la console.",
 		no_mail_to_invite: "Cette Cahut n'envoie pas d'e-mail : donnez vous-même l'adresse de la Window, avec sa Key si elle en a une.",
 		no_password_link: "Cette Cahut n'envoie pas d'e-mail : un administrateur de la Cahut peut vous donner un nouveau lien.",
+		not_in_room: (v) => `Vous n'êtes pas dans la Room ${v.room} : seuls ses membres y ont accès, et les propriétaires d'une Room d'équipe peuvent vous y ajouter.`,
 		password_too_long: (v) => `Le mot de passe a ${plural(v.length, "caractère", "caractères")} : utilisez-en ${v.limit} au plus.`,
 		password_too_short: (v) => `Le mot de passe a ${plural(v.length, "caractère", "caractères")} : utilisez-en au moins ${v.limit}.`,
+		person_disk_limit: (v) =>
+			v.person === ""
+				? `Vos Windows et vos fichiers occupent ${bytes(v.used)}, et y ajouter ${bytes(v.added)} dépasserait votre limite de ${bytes(v.limit)} : ${makeRoom(v)}.`
+				: `Les Windows et les fichiers ${de(v.person)} occupent ${bytes(v.used)}, et y ajouter ${bytes(v.added)} dépasserait la limite de chaque personne, ${bytes(v.limit)} : ${makeRoom(v)}.`,
 		room_name_invalid: (v) =>
 			`« ${v.name} » ne peut pas être le nom d'une Room : utilisez de 1 à 63 lettres minuscules, chiffres et tirets, en commençant et en finissant par une lettre ou un chiffre.`,
 		room_name_reserved: (v) => `Le nom « ${v.name} » est réservé : il nomme une page de chaque Cahut.`,
@@ -240,6 +306,7 @@ const said = words<Sentences>({
 		report_decided: (v) => `Le signalement ${v.report} est déjà tranché : il n'attend plus.`,
 		report_note_too_long: (v) => `Limitez la note à ${plural(v.limit, "caractère", "caractères")}.`,
 		room_needs_an_owner: (v) => `La Room ${v.room} a besoin d'un propriétaire : rendez d'abord une autre personne propriétaire.`,
+		room_not_found: (v) => `Il n'y a pas de Room « ${v.room} » parmi les vôtres : elle a peut-être été supprimée, ou vous n'en faites plus partie.`,
 		server_account_disabled: "Ce compte est désactivé : un autre administrateur du serveur peut le réactiver.",
 		server_activation_link_gone:
 			"Ce lien d'activation est inconnu, déjà utilisé ou expiré : demandez-en un nouveau à un autre administrateur du serveur, ou lancez cahut admin link sur le serveur.",
@@ -285,6 +352,8 @@ const said = words<Sentences>({
 		too_many_share_links_today: (v) =>
 			`Vous et vos IA avez créé ${plural(v.made, "lien de partage", "liens de partage")} ces dernières 24 heures, et ${v.limit} est le maximum : créez les autres plus tard.`,
 		too_many_sign_ins_at_once: "Trop de connexions en même temps : réessayez dans quelques secondes.",
+		upload_ended:
+			"Cet envoi a pris fin : il a été annulé, il est resté trop longtemps en attente, ou le fichier qu'il devait remplacer a été supprimé. Envoyez de nouveau le fichier.",
 		window_name_invalid: (v) =>
 			`« ${v.name} » ne peut pas être le nom d'une Window : utilisez de 1 à 63 lettres minuscules, chiffres et tirets, en commençant et en finissant par une lettre ou un chiffre.`,
 		window_author_only: (v) => `Seule la personne qui a publié cette Window, ${v.author}, peut la garder pour elle.`,

@@ -17,8 +17,9 @@ import (
 	"time"
 )
 
-// policy lets the console load its own files, call its own API and frame
-// the previews of Windows, and nothing else: no inline script, no other
+// policy lets the console load its own files, call its own API, frame the
+// previews of Windows and read the videos that a person is about to send,
+// for their first image, and nothing else: no inline script, no other
 // origin, no frame around it. Its scripts come from its assets only, which
 // Vite builds for /console/: the Windows that AIs publish at the same
 // origin hold scripts too, and none of them may run in the console, should
@@ -32,7 +33,7 @@ func policy(r *http.Request, frames []string) string {
 		origin = "https://" + r.Host
 	}
 	frameSrc := strings.Join(append([]string{"'self'"}, frames...), " ")
-	return "default-src 'self'; script-src " + origin + "/console/assets/; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
+	return "default-src 'self'; script-src " + origin + "/console/assets/; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; font-src 'self'; " +
 		"connect-src 'self'; frame-src " + frameSrc + "; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }
 

@@ -403,6 +403,18 @@ func TestDeleteAccount(t *testing.T) {
 		t.Fatalf("the Windows that would go: %v, %v", gone, err)
 	}
 
+	// She sent a file to her personal Room, which goes with it, and one to
+	// design, which stays.
+	for _, q := range []string{
+		"INSERT INTO library_contents (uid, size, type, created_at) SELECT name, 1, 'image/jpeg', created_at FROM rooms WHERE name IN ('camille', 'design')",
+		`INSERT INTO library_files (room_id, name, name_key, content_id, added_by, changed_at)
+			SELECT r.id, 'a.jpg', 'a.jpg', c.id, u.id, c.created_at FROM rooms r JOIN library_contents c ON c.uid = r.name, users u WHERE u.handle = 'camille'`,
+	} {
+		if _, err := f.db.Write.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	deleteAccount := func(actor operation.Actor, password, handle string) (any, error) {
 		t.Helper()
 		args, err := json.Marshal(map[string]string{"password": password, "handle": handle})
@@ -480,7 +492,7 @@ func TestDeleteAccount(t *testing.T) {
 	if err != nil {
 		t.Fatalf("delete_account: %v", err)
 	}
-	want := DeletedUser{User: "camille", Name: "camille", Rooms: []string{"camille", "launch", "marketing"}, Windows: 5}
+	want := DeletedUser{User: "camille", Name: "camille", Rooms: []string{"camille", "launch", "marketing"}, Windows: 5, Files: 1}
 	if d := out.(DeletedUser); !reflect.DeepEqual(d, want) {
 		t.Fatalf("delete_account = %+v, want %+v", d, want)
 	}
@@ -494,6 +506,9 @@ func TestDeleteAccount(t *testing.T) {
 		if f.files(w) || f.count(t, "SELECT count(*) FROM windows WHERE id = ?", w) != 0 {
 			t.Errorf("Window %d stays", w)
 		}
+	}
+	if all, hers := f.count(t, "SELECT count(*) FROM library_contents"), f.count(t, "SELECT count(*) FROM library_files WHERE added_by IS NOT NULL"); all != 1 || hers != 0 {
+		t.Errorf("%d files stay, %d of them with an author, want that of design, without one", all, hers)
 	}
 	// The Window she published in design stays, without an author.
 	got, err := f.invoke(t, person(f.olivier), "get_window", `{"window": "design/q3"}`)

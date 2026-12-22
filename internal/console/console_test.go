@@ -56,7 +56,7 @@ func TestHandler(t *testing.T) {
 			t.Errorf("GET %s = %d %q, Cache-Control %q", tt.path, resp.status, body, resp.header.Get("Cache-Control"))
 		}
 		if csp := resp.header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src http://example.com/console/assets/;") ||
-			!strings.Contains(csp, "frame-ancestors 'none'") {
+			!strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, "media-src 'self' blob:;") {
 			t.Errorf("GET %s: Content-Security-Policy = %q", tt.path, csp)
 		}
 	}

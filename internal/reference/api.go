@@ -5,9 +5,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"cahut.cloud/internal/account"
 	"cahut.cloud/internal/credential"
+	"cahut.cloud/internal/library"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/server"
 	"cahut.cloud/internal/web"
@@ -52,6 +54,23 @@ func apiPage(s sample) page {
 	m.block("A session ends 7 days after its last use, and 30 days after it opened in any case. " +
 		"Personal tokens, which start with " + code(account.TokenPrefix) + ", are for AIs over MCP: the API refuses them.")
 
+	m.block("## Sending files")
+	m.block("The files of the library of a Room come in parts. " + code("start_upload") + " takes the name and the size of a file, with a session, " +
+		"and returns the secret of an upload. Whoever holds the secret sends the bytes in order, without a session, then calls " +
+		code("finish_upload") + ", which puts the file in the library, or " + code("cancel_upload") + ".")
+	m.table([]string{"Route", "What it does"}, [][]string{
+		{code("PUT " + web.UploadPartPath + "<upload>?offset=<n>"), "Adds the body of the request to the file, from the byte " + code("n") +
+			", which is how many the Cahut received"},
+		{code("GET " + web.UploadPartPath + "<upload>"), "Says how many bytes the Cahut received, to go on after a cut"},
+		{code("PUT " + web.UploadPartPath + "<upload>/thumbnail"), "Gives the first image of a video, a JPEG of 512 KiB at most"},
+	})
+	m.block(fmt.Sprintf("Each answers %s, with %s and %s when it fails. A part has the size that suits its sender, %s as %s advises, and as long as it takes: "+
+		"the server cuts it once no byte came for %d seconds, and keeps what arrived. "+
+		"It answers %s to a part that starts elsewhere than where the upload stands, or that comes during another one, and %s when it stops: go on from %s. "+
+		"An upload left unfinished is erased after %d hours.",
+		code(`{"received": 3145728}`), code("error"), code("code"), mebibytes(library.PartSize), code("start_upload"),
+		int(web.UploadPatience.Seconds()), status(http.StatusConflict), status(http.StatusServiceUnavailable), code("received"), int(library.UploadTTL.Hours())))
+
 	m.block("## Errors")
 	m.block("A failed call answers with a status and a body such as " + code(`{"error": "invalid input: title is empty"}`) +
 		". The message says what to change. An internal error says only that it happened: the Logbook keeps the details.")
@@ -65,9 +84,10 @@ func apiPage(s sample) page {
 		{status(http.StatusRequestEntityTooLarge), "The body is larger than " + mebibytes(web.MaxAPIRequestSize)},
 		{status(http.StatusMisdirectedRequest), "The domain is not that of a Cahut of the server"},
 		{status(http.StatusTooManyRequests), fmt.Sprintf("Too many sign-ins: from one address, %d at once, then one every %d seconds; "+
-			"for one handle, %d refused from one address or %d from everywhere in %d minutes, where a sign-in refused during a wait does not count. "+
-			"An IPv6 address counts with its /64",
-			web.SignInBurst, int(web.SignInEvery.Seconds()), credential.MaxRefusals, credential.MaxHandleRefusals, int(credential.RefusalWindow.Minutes()))},
+			"for one handle, %d refused from one address or %d from everywhere in %d minutes, where a sign-in refused during a wait does not count; "+
+			"or too many calls that send files from one address, %d at once, then %d a second. An IPv6 address counts with its /64",
+			web.SignInBurst, int(web.SignInEvery.Seconds()), credential.MaxRefusals, credential.MaxHandleRefusals, int(credential.RefusalWindow.Minutes()),
+			web.UploadBurst, int(time.Second/web.UploadEvery))},
 		{status(http.StatusInternalServerError), "Anything else"},
 	})
 	m.block("A refusal that people meet in the console gives its code too, which never changes, and the values of its message, as in " +
@@ -158,11 +178,19 @@ func apiRows(prefix string, ops []operation.Info) [][]string {
 	for _, op := range ops {
 		who, session := capitalize(op.Level.String()), "yes"
 		if op.Visitors {
-			who, session = "Anyone, to sign in", "no"
+			who, session = visitors(op), "no"
 		}
 		rows = append(rows, []string{code("POST " + prefix + op.Name), who, session})
 	}
 	return rows
+}
+
+// visitors says who calls op without a session.
+func visitors(op operation.Info) string {
+	if op.PerFile {
+		return "Whoever holds the upload"
+	}
+	return "Anyone, to sign in"
 }
 
 func status(code int) string {

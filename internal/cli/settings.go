@@ -180,7 +180,7 @@ func runSettingsSet(args []string, stdout, stderr io.Writer) int {
 	fs.Var(&roomsPP, "rooms-per-person", "in an individual Cahut, each person may have `N` Rooms beside their personal Room; none lifts the limit")
 	fs.Var(&windowsPP, "windows-per-person", "in an individual Cahut, each person may hold `N` Windows out of the trash; none lifts the limit")
 	diskPP.bytes = true
-	fs.Var(&diskPP, "disk-per-person", "in an individual Cahut, the Windows of each person may keep `SIZE`; none lifts the limit")
+	fs.Var(&diskPP, "disk-per-person", "in an individual Cahut, the Windows, the files and the skills of each person may keep `SIZE`; none lifts the limit")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: cahut settings set [--data DIR] [--domain DOMAIN] [--kind KIND] [--people N] [--admins N] [--rooms N] "+
 			"[--windows N] [--windows-per-room N] [--disk SIZE] [--data-per-window SIZE] [--rooms-per-person N] [--windows-per-person N] [--disk-per-person SIZE]")

@@ -9,10 +9,12 @@ import (
 
 // A suspended Cahut keeps everything, and serves nothing of what it holds:
 // its Windows, the pages of its Rooms, their frames, its Keys and its
-// invitations answer with a page that says it is suspended. Its console still loads, for the administrators of its server,
-// whose calls alone the registry runs; its MCP endpoint and its OAuth
-// endpoints still answer, so that AIs stay connected while the registry
-// refuses their calls. See docs/adr/0048-suspending-a-cahut.md.
+// invitations answer with a page that says it is suspended. Its console
+// still loads, for the administrators of its server, whose calls alone the
+// registry runs; its MCP endpoint and its OAuth endpoints still answer, so
+// that AIs stay connected while the registry refuses their calls. The routes
+// that take the parts of a file refuse them on their own: whoever calls them
+// reads JSON, not a page. See docs/adr/0048-suspending-a-cahut.md.
 
 // openWhileSuspended are the paths of port 443 that a suspended Cahut
 // still serves, beside the files of the brand and its icons.
@@ -36,7 +38,7 @@ var openWhileSuspended = map[string]bool{
 
 // servedWhileSuspended reports whether a suspended Cahut serves the path p.
 func servedWhileSuspended(p string) bool {
-	return openWhileSuspended[p] || rootIcons[p] != "" || strings.HasPrefix(p, BrandPath)
+	return openWhileSuspended[p] || rootIcons[p] != "" || strings.HasPrefix(p, BrandPath) || strings.HasPrefix(p, UploadPartPath)
 }
 
 // serveSuspended answers the request with the page of a suspended Cahut

@@ -4,7 +4,9 @@
 // machine, which differ from one server to the next. The text files that
 // Windows and skills commonly hold have their type here, so that an AI
 // reads and edits them, and that readers get them, in the same way on every
-// server.
+// server. So do the photos, the videos and the sounds of phones and cameras
+// that Go does not know, or that servers name differently: a browser shows
+// them under their type only.
 package mediatype
 
 import (
@@ -51,6 +53,18 @@ var types = map[string]string{
 	".webmanifest": "application/manifest+json",
 	".yaml":        plain,
 	".yml":         plain,
+
+	// Photos, videos and sounds.
+	".3gp":  "video/3gpp",
+	".avi":  "video/x-msvideo",
+	".dng":  "image/x-adobe-dng",
+	".heic": "image/heic",
+	".heif": "image/heic",
+	".hif":  "image/heic",
+	".m4a":  "audio/mp4", // as Go gives it, and .wav: some servers say otherwise
+	".m4v":  "video/mp4",
+	".mov":  "video/quicktime",
+	".wav":  "audio/wav",
 }
 
 // Of returns the media type of the file at p, from its extension, or

@@ -104,6 +104,24 @@ func (l *limits) refused(err error, about string) {
 	}
 }
 
+// says checks the code of a refusal, and the values that the console says it
+// with, in JSON.
+func (l *limits) says(err error, code, values string) {
+	l.t.Helper()
+	var r *operation.Refusal
+	if !errors.As(err, &r) {
+		l.t.Errorf("err = %v, want the refusal %s", err, code)
+		return
+	}
+	got, err := json.Marshal(r.Values)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	if r.Code != code || string(got) != values {
+		l.t.Errorf("the refusal %s %s, want %s %s", r.Code, got, code, values)
+	}
+}
+
 func (l *limits) ok(err error, what string) {
 	l.t.Helper()
 	if err != nil {
@@ -278,7 +296,7 @@ func TestLimitOfDisk(t *testing.T) {
 	// purged.
 	_, err := l.invoke(olivier, "trash_window", map[string]string{"window": "olivier/report"})
 	l.ok(err, "trash_window")
-	l.refused(l.publish(olivier, "", "Notes", 100), "purge Windows from the trash")
+	l.refused(l.publish(olivier, "", "Notes", 100), "delete files that no Window shows, or purge Windows from the trash, which still count, or ask")
 	_, err = l.invoke(olivier, "purge_window", map[string]string{"window": "olivier/report"})
 	l.ok(err, "purge_window")
 	l.ok(l.publish(olivier, "", "Notes", 100), "publish once Report is purged")

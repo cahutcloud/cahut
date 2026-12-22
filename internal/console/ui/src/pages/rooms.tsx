@@ -139,8 +139,8 @@ const t = words({
 		save: "Save",
 		saved: "Saved.",
 		deleteRoom: "Delete this Room",
-		deleteHelp: (windows: string) =>
-			`Its people, ${windows}, those in its trash, those that its people keep for themselves, and their files. It cannot be undone.`,
+		deleteHelp: (windows: string, files: number) =>
+			`Its people, ${windows}, those in its trash, those that its people keep for themselves, and its library (${plural(files, "file", "files")}). It cannot be undone.`,
 		deleteAsk: "Delete…",
 		typeToConfirm: (name: string) => (
 			<>
@@ -254,8 +254,8 @@ const t = words({
 		save: "Enregistrer",
 		saved: "Enregistré.",
 		deleteRoom: "Supprimer cette Room",
-		deleteHelp: (windows) =>
-			`Ses personnes, ${windows}, celles de sa corbeille, celles que ses personnes gardent pour elles, et leurs fichiers. Cela ne s'annule pas.`,
+		deleteHelp: (windows, files) =>
+			`Ses personnes, ${windows}, celles de sa corbeille, celles que ses personnes gardent pour elles, et sa bibliothèque (${plural(files, "fichier", "fichiers")}). Cela ne s'annule pas.`,
 		deleteAsk: "Supprimer…",
 		typeToConfirm: (name) => (
 			<>
@@ -981,7 +981,7 @@ function DeleteSetting({ room }: { room: RoomDetail }) {
 		<div class="setting">
 			<div class="setting__text">
 				<span class="setting__title">{t.deleteRoom}</span>
-				<p class="c-small c-muted">{t.deleteHelp(plural(room.windows, "Window", "Windows"))}</p>
+				<p class="c-small c-muted">{t.deleteHelp(plural(room.windows, "Window", "Windows"), room.files)}</p>
 			</div>
 			{!asking && (
 				<div class="setting__action">

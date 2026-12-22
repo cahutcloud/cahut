@@ -169,6 +169,26 @@ export interface AddDomainInput {
   admin?: FirstAdmin;
 }
 
+export interface Added {
+  /** its Room and its name, as from_file takes it */
+  file: string;
+  type: string;
+  size: number;
+  width?: number;
+  height?: number;
+  /** seconds */
+  duration?: number;
+  /** heic or hevc: most browsers do not show it */
+  warning?: string;
+  /** it may still say where it was taken */
+  located?: boolean;
+  changed_at: string;
+  /** the Windows that show it */
+  windows?: string[];
+  /** the Windows that show the file that this one replaced */
+  outdated?: string[];
+}
+
 export interface Addressee {
   /** the recipient, as the invitation names them */
   to: string;
@@ -247,10 +267,39 @@ export interface ByAuthor {
   author: string;
 }
 
+export interface CahutDisk {
+  /** what the Cahut keeps, in bytes */
+  used: number;
+  /** what the call would add, in bytes */
+  added: number;
+  /** the limit, in bytes */
+  limit: number;
+  /** what to delete to make room: files, or skills */
+  remedy: string;
+  /** who raises the limit, or asks for it: self, server or cahut */
+  ask: string;
+}
+
 export interface CahutDomain {
   /** the domain, as the console of the server named it */
   domain: string;
 }
+
+export interface CahutNoRoom {
+  /** what the call would add, in bytes */
+  added: number;
+  /** what to delete to make room: files, or skills */
+  remedy: string;
+  /** who raises the limit, or asks for it: self, server or cahut */
+  ask: string;
+}
+
+export interface CancelInput {
+  /** the secret of the upload */
+  upload: string;
+}
+
+export type Canceled = Record<string, never>;
 
 export interface CatalogPreview {
   /** what the description of find_skills carries after its own words; empty when the Cahut has no skills, or is individual */
@@ -450,6 +499,13 @@ export interface DeleteAccountInput {
   handle: string;
 }
 
+export interface DeleteFileInput {
+  /** the file, as room/name */
+  file: string;
+  /** its changed_at, as list_files gave it: a file that changed since is not deleted */
+  changed_at?: string;
+}
+
 export interface DeleteInput {
   /** the name of the skill, with its scope as a prefix if need be */
   skill: string;
@@ -465,12 +521,20 @@ export interface Deleted {
   deleted: boolean;
 }
 
+export interface DeletedFile {
+  file: string;
+  /** whether its space is free again: false while a Window shows it, which keeps it */
+  freed: boolean;
+}
+
 export interface DeletedRoom {
   /** the name of the Room, now free */
   room: string;
   title: string;
   /** how many Windows were deleted with it, those in its trash included */
   windows: number;
+  /** how many files its library held, deleted with it */
+  files: number;
 }
 
 export interface DeletedUser {
@@ -481,6 +545,8 @@ export interface DeletedUser {
   rooms: string[];
   /** how many Windows were deleted, those in a trash included */
   windows: number;
+  /** how many files of the libraries of these Rooms were deleted */
+  files: number;
 }
 
 export interface Delivery {
@@ -592,17 +658,6 @@ export interface ExportInput {
   skill: string;
 }
 
-export interface File {
-  /** relative path with / as separator, such as index.html or img/logo.svg */
-  path: string;
-  /** what the file holds, unless from_skill gives it */
-  content?: string;
-  /** utf-8 (the default) or base64, for binary files */
-  encoding?: string;
-  /** a file of a skill to copy here in place of content, such as charte-acme/assets/logo.svg */
-  from_skill?: string;
-}
-
 export interface FileInput {
   /** relative path with / as separator, such as references/deck.md or assets/logo.svg */
   path: string;
@@ -615,9 +670,34 @@ export interface FilePath {
   path: string;
 }
 
+export interface FilePreview {
+  /** the file, as room/name */
+  file: string;
+  /** the path of its thumbnail, a JPEG, on the domain of the Cahut; absent when it has none */
+  thumbnail?: string;
+  /** the path of the file itself, such as /-/file/<capability>/team.jpg */
+  open: string;
+}
+
+export interface FilePreviews {
+  /** the addresses of the files asked for that are in your Rooms, in the same order */
+  previews: FilePreview[];
+}
+
 export interface FindInput {
   /** words that the name, the description or the text of the skills hold, whatever their case and accents; every skill without it */
   query?: string;
+}
+
+export interface FinishInput {
+  /** the secret of the upload */
+  upload: string;
+  /** the width of a video in pixels, as the browser reads it */
+  width?: number;
+  /** its height */
+  height?: number;
+  /** its duration in seconds */
+  duration?: number;
 }
 
 export interface FirstAdmin {
@@ -627,6 +707,11 @@ export interface FirstAdmin {
 
 export interface Found {
   skills: Summary[];
+}
+
+export interface FreeSpace {
+  /** what is left on the disk, in MiB */
+  free: number;
 }
 
 export type GetAccountInput = Record<string, never>;
@@ -802,6 +887,8 @@ export interface LeavingRoom {
   kind: string;
   /** how many Windows the Room holds, those in its trash included; in a Room that stays, not those that others keep for themselves, which you do not see */
   windows: number;
+  /** how many files the library of the Room holds */
+  files: number;
   /** for a Room that stops the deletion: how many other members it has */
   members?: number;
 }
@@ -841,6 +928,48 @@ export interface Length {
   limit: number;
 }
 
+export interface LibraryFile {
+  /** its Room and its name, as from_file takes it */
+  file: string;
+  type: string;
+  size: number;
+  width?: number;
+  height?: number;
+  /** seconds */
+  duration?: number;
+  /** heic or hevc: most browsers do not show it */
+  warning?: string;
+  /** it may still say where it was taken */
+  located?: boolean;
+  changed_at: string;
+  /** the Windows that show it */
+  windows?: string[];
+}
+
+export interface LibraryList {
+  files: LibraryFile[];
+  /** how many files the library holds, or the query finds, those beyond the limit included */
+  total: number;
+  /** what these files weigh together, in bytes, those beyond the limit included */
+  size: number;
+}
+
+export interface LibraryListInput {
+  /** the Room whose files to list: the personal Room when it is empty */
+  room?: string;
+  /** words to search in the names, such as team 4213; accents and case do not count */
+  query?: string;
+  /** how many files, 100 by default, at most 2000 */
+  limit?: number;
+}
+
+export interface LibraryStarted {
+  /** the secret of the upload, which sends its parts and ends it */
+  upload: string;
+  /** how many bytes to send in one part */
+  part_size: number;
+}
+
 export interface Limit {
   /** the most characters it may have */
   limit: number;
@@ -857,7 +986,7 @@ export interface Limits {
   windows?: number;
   /** how many Windows out of the trash each Room may hold, personal Rooms included */
   windows_per_room?: number;
-  /** how many bytes the Cahut may keep: every version of every Window, those in the trash included, their data with its copies, and both versions of every skill */
+  /** how many bytes the Cahut may keep: every version of every Window, those in the trash included, their data with its copies, both versions of every skill, and the files of the libraries, each once */
   disk?: number;
   /** how many bytes the data of each Window may hold, its copies apart, up to 100 MiB */
   data_per_window?: number;
@@ -865,7 +994,7 @@ export interface Limits {
   rooms_per_person?: number;
   /** in an individual Cahut, how many Windows out of the trash each person may hold, over their Rooms */
   windows_per_person?: number;
-  /** in an individual Cahut, how many bytes the Windows and the skills of each person may keep, every version included */
+  /** in an individual Cahut, how many bytes the Windows, the skills and the files of each person may keep, every version included */
   disk_per_person?: number;
 }
 
@@ -1023,6 +1152,16 @@ export interface NameInRoom {
   room: string;
 }
 
+export interface NamedFile {
+  /** the file, as the call named it */
+  file: string;
+}
+
+export interface NamedRoom {
+  /** the Room, as the call named it */
+  room: string;
+}
+
 export interface NewAdmin {
   handle: string;
   name: string;
@@ -1111,6 +1250,11 @@ export interface OpenShareLinkInput {
   token: string;
 }
 
+export interface OtherRoom {
+  /** the name of the Room */
+  room: string;
+}
+
 export interface Outsider {
   /** the handle of the person */
   handle: string;
@@ -1157,13 +1301,30 @@ export interface Person {
   kept?: number;
 }
 
+export interface PersonDisk {
+  /** the handle of the person whose limit it is, empty for the one who calls */
+  person: string;
+  /** what they keep, in bytes */
+  used: number;
+  /** what the call would add, in bytes */
+  added: number;
+  /** the limit of each person, in bytes */
+  limit: number;
+  /** what to delete to make room: files, or skills */
+  remedy: string;
+  /** who raises the limit, or asks for it: self, server or cahut */
+  ask: string;
+}
+
 export interface PersonUsage {
   /** Rooms beside the personal one */
   rooms: number;
   /** Windows out of the trash, over their Rooms */
   windows: number;
-  /** bytes of every version of the Windows of their Rooms, those in the trash included, of their data, and of their skills */
+  /** bytes of every version of the Windows of their Rooms, those in the trash included, of their data, of their skills, and of the files of their libraries */
   disk: number;
+  /** the share of disk that the files of their libraries take: each once, for as long as a library, an upload or a version of a Window keeps it */
+  files_disk: number;
 }
 
 export interface Preview {
@@ -1176,6 +1337,11 @@ export interface Preview {
 }
 
 export type PreviewCatalogInput = Record<string, never>;
+
+export interface PreviewFilesInput {
+  /** the files to show, as room/name, at most 100 */
+  files: string[];
+}
 
 export interface PreviewInput {
   /** the Windows to preview, by their address or as room/name, at most 100 */
@@ -1231,7 +1397,7 @@ export interface PublishInput {
   /** room, the members of its Room (the default), or author, the person you act for alone: a draft, or a Window that one reader opens once with create_share_link and max_openings 1 */
   access?: string;
   /** the files of the Window; index.html at the root is the page that opens. Link them with relative paths, such as css/deck.css */
-  files: File[];
+  files: WindowFile[];
   /** what the pages do: Cahut lets them load and call the origins listed here, and nothing else */
   declaration: Declaration;
   /** the skills of this Cahut that the Window follows, each as its name and the version that get_skill gives, such as charte-acme@3f9a2c1b */
@@ -1323,6 +1489,13 @@ export interface RenameDomainInput {
   domain: string;
   /** its new domain, such as cahut.example.com, which must point to this server, or the public IPv4 address of the server */
   to: string;
+}
+
+export interface RenameFileInput {
+  /** the file, as room/name */
+  file: string;
+  /** its new name, such as team.jpg */
+  name: string;
 }
 
 export interface RenameInput {
@@ -1528,6 +1701,8 @@ export interface RoomDetail {
   /** the Window shown at the Room's address, in place of the list of its Windows; empty when the address lists them */
   home?: string;
   created_at: string;
+  /** how many files the library of the Room holds */
+  files: number;
   /** the people in the Room, owners first */
   people: Person[];
 }
@@ -1581,6 +1756,11 @@ export interface ServerSession {
   /** when the session ends at the latest; it ends sooner after 7 days without use */
   expires_at: string;
   admin: Admin;
+}
+
+export interface ServerStarted {
+  /** the domain of the Cahut */
+  domain: string;
 }
 
 export interface ServiceTokenInfo {
@@ -1877,9 +2057,17 @@ export interface SkillGetInput {
   file?: string;
 }
 
-export interface Started {
-  /** the domain of the Cahut */
-  domain: string;
+export interface StartInput {
+  /** the Room whose library gets the file: the personal Room when it is empty */
+  room?: string;
+  /** the name of the file, such as team.jpg: a name that is taken becomes team-2.jpg */
+  name: string;
+  /** its size in bytes, 500 MB at most */
+  size: number;
+  /** the file whose place it takes, as room/name: that file keeps its name, and the Windows that show it stay as they are */
+  replace?: string;
+  /** keep the file as it is, with where it was taken */
+  originals?: boolean;
 }
 
 export interface Summary {
@@ -1926,6 +2114,13 @@ export interface TakenEmail {
   email: string;
 }
 
+export interface TakenName {
+  /** the name */
+  name: string;
+  /** the name of the Room */
+  room: string;
+}
+
 export interface TestSent {
   to: string;
 }
@@ -1951,7 +2146,7 @@ export interface UpdateInput {
   /** a new description, a sentence or two of plain text; empty to remove it, and it stays when absent */
   description?: string;
   /** files to add or replace, as for publish_window; the others stay */
-  files?: File[];
+  files?: WindowFile[];
   /** changes to the text of files that stay, in order */
   edits?: Edit[];
   /** paths of files to take away */
@@ -1995,8 +2190,10 @@ export interface Usage {
   rooms: number;
   /** Windows out of the trash */
   windows: number;
-  /** bytes of every version of every Window, those in the trash included, of their data, and of both versions of every skill */
+  /** bytes of every version of every Window, those in the trash included, of their data, of both versions of every skill, and of the files of the libraries */
   disk: number;
+  /** the share of disk that the files of the libraries take: each once, for as long as a library, an upload or a version of a Window keeps it */
+  files_disk: number;
 }
 
 export interface User {
@@ -2133,6 +2330,17 @@ export interface WindowDetail {
   data?: DataInfo;
 }
 
+export interface WindowFile {
+  /** relative path with / as separator, such as index.html or img/logo.svg */
+  path: string;
+  /** what the file holds, unless from_skill gives it */
+  content?: string;
+  /** utf-8 (the default) or base64, for binary files */
+  encoding?: string;
+  /** a file of a skill to copy here in place of content, such as charte-acme/assets/logo.svg */
+  from_skill?: string;
+}
+
 export interface WindowFileInfo {
   path: string;
   size: number;
@@ -2229,6 +2437,8 @@ export interface CahutOperations {
   approve_knock: { input: AnswerInput; output: Answer };
   /** Run a query of the declaration of a Window, for a page of that Window. */
   call_window_query: { input: PageDataInput; output: PageData };
+  /** Stop an upload that has not ended, and erase what it sent. */
+  cancel_upload: { input: CancelInput; output: Canceled };
   /** Change your e-mail address: a link goes to the new one, which replaces yours once you use the link, within 24 hours, and your old address gets a notice. An empty address removes yours at once. */
   change_email: { input: ChangeEmailInput; output: EmailChanged };
   /** Change your handle, with which you sign in. Your personal Room takes it as its name: the addresses of its Windows change, the old ones stop working, and your old handle is free for another person or Room. In an individual Cahut, your other Rooms, whose names start with your handle, take the new one too. Answer the Knocks that wait for you first. */
@@ -2239,7 +2449,7 @@ export interface CahutOperations {
   change_password: { input: ChangePasswordInput; output: PasswordChanged };
   /** Run SQLite statements on the database of a Window of your Rooms: create tables, add columns, add, change or delete rows. Cahut copies the database first; rollback_window_data goes back to the copy. */
   change_window_data: { input: ChangeDataInput; output: ChangedData };
-  /** Say what deleting your own account would delete, what would stay, and what stops it: the Rooms that would go, with how many Windows, the team Rooms to give another owner first, and whether the administrators of the Cahut let people delete their account. It changes nothing. */
+  /** Say what deleting your own account would delete, what would stay, and what stops it: the Rooms that would go, with how many Windows and files, the team Rooms to give another owner first, and whether the administrators of the Cahut let people delete their account. It changes nothing. */
   check_account_deletion: { input: CheckAccountDeletionInput; output: AccountDeletion };
   /** Say whether a handle can go to a new person: of the form of a handle, not reserved, and held by no person and by no Room. For the administrators of the Cahut. */
   check_handle: { input: CheckHandleInput; output: HandleCheck };
@@ -2257,13 +2467,15 @@ export interface CahutOperations {
   create_token: { input: CreateTokenInput; output: NewToken };
   /** Create a person, with their personal Room, and the link where they choose their password, which goes to their e-mail address when you give one and the Cahut sends e-mail. */
   create_user: { input: CreateUserInput; output: NewUser };
-  /** Delete your own account for good: your account, your address, your sessions, this one included, your tokens and the AIs you connected, your personal Room and the team Rooms you are the only member of, with the Windows of these Rooms and their files, and the Windows you kept for yourself in the other Rooms. This cannot be undone. The team Rooms that have another owner stay, without you, and so do the Windows you published in them, without an author. Your handle becomes free. Give your current password, and type your handle. Being the only owner of a team Room that has other members stops it, until you give that Room another owner or delete it, and so does being the last administrator of the Cahut; its administrators may turn it off. check_account_deletion says what would go, what would stay and what stops it. */
+  /** Delete your own account for good: your account, your address, your sessions, this one included, your tokens and the AIs you connected, your personal Room and the team Rooms you are the only member of, with the Windows and the files of these Rooms, and the Windows you kept for yourself in the other Rooms. This cannot be undone. The team Rooms that have another owner stay, without you, and so do the Windows you published in them and the files you sent there, without an author. Your handle becomes free. Give your current password, and type your handle. Being the only owner of a team Room that has other members stops it, until you give that Room another owner or delete it, and so does being the last administrator of the Cahut; its administrators may turn it off. check_account_deletion says what would go, what would stay and what stops it. */
   delete_account: { input: DeleteAccountInput; output: DeletedUser };
-  /** Delete a team Room for good, with its members and its Windows, those in its trash included, and their files: this cannot be undone. Its address becomes free. Its owners and the administrators of the Cahut delete it; a personal Room is never deleted. */
+  /** Delete a file from the library of its Room, for good. The Windows that show it keep it. */
+  delete_file: { input: DeleteFileInput; output: DeletedFile };
+  /** Delete a team Room for good, with its members, its Windows, those in its trash included, and its files: this cannot be undone. Its address becomes free. Its owners and the administrators of the Cahut delete it; a personal Room is never deleted. */
   delete_room: { input: DeleteRoomInput; output: DeletedRoom };
   /** Delete a skill for good, both of its versions. */
   delete_skill: { input: DeleteInput; output: Deleted };
-  /** Delete a person for good: their account, their tokens and the AIs they connected, their personal Room and the team Rooms they are the only owner of, with the Windows of these Rooms and their files. This cannot be undone. The Windows they published in other Rooms stay, without an author. Their handle becomes free. No one deletes themself, nor the last administrator of the Cahut; disable_user stops a person and keeps what is theirs. */
+  /** Delete a person for good: their account, their tokens and the AIs they connected, their personal Room and the team Rooms they are the only owner of, with the Windows and the files of these Rooms. This cannot be undone. What they published in other Rooms and the files they sent there stay, without an author. Their handle becomes free. No one deletes themself, nor the last administrator of the Cahut; disable_user stops a person and keeps what is theirs. */
   delete_user: { input: UserInput; output: DeletedUser };
   /** Refuse the request of an AI client to connect to this Cahut. Returns the address that tells the client so. */
   deny_authorization: { input: DenyInput; output: Redirect };
@@ -2285,6 +2497,8 @@ export interface CahutOperations {
   export_skill: { input: ExportInput; output: Export };
   /** The skills of this Cahut: how the user's team wants some tasks done, whatever the task, such as an e-mail, a report or a deck. Before a task, read with get_skill the skill whose description fits it, and follow it. Without query, list every skill that the user reads, their own included; with query, those whose name, description or text hold some words. */
   find_skills: { input: FindInput; output: Found };
+  /** Put in the library of its Room a file whose bytes have all arrived, and return it. Called again for the same upload, it returns that file as it is now, which someone may have renamed or replaced since. */
+  finish_upload: { input: FinishInput; output: Added };
   /** Describe the person you act for: their handle, name, role in the Cahut and Rooms. */
   get_account: { input: GetAccountInput; output: Account };
   /** Describe this Cahut: its domain, the address where its Rooms and Windows open, that of its MCP endpoint, whether it sends e-mail, the links to its legal pages and its listings in the directories of AI clients, its kind, collaborative or individual, and its limits with what it holds: a call that would cross a limit is refused. */
@@ -2309,6 +2523,8 @@ export interface CahutOperations {
   invite_to_window: { input: InviteInput; output: Invited };
   /** List the AIs connected over OAuth, newest first, with the person each acts for, its scope and its Rooms. */
   list_connected_ais: { input: ListConnectedAIsInput; output: ConnectedAIs };
+  /** List the photos, videos, PDFs and other files that people sent to a Room of this Cahut, the latest first. */
+  list_files: { input: LibraryListInput; output: LibraryList };
   /** List the invitations to a Window of this Cahut, the latest first: who got one, who invited, and whether it still stands. */
   list_invitations: { input: ListInvitationsInput; output: InvitationList };
   /** List the Knocks of this Cahut, those that wait first. A Knock is a call of an AI that waits for a person to approve it, since it cannot be undone or changes what a person may do. An AI lists the Knocks it made; a person, those of their AIs. */
@@ -2333,6 +2549,8 @@ export interface CahutOperations {
   open_invitation: { input: InvitationCodeInput; output: InvitationOpening };
   /** Open the Window of a share link, from the page of the link: spend one of its openings, and give a pass. */
   open_share_link: { input: OpenShareLinkInput; output: ShareLinkOpening };
+  /** Get the addresses that show files of your Rooms in the console, and their thumbnails: each opens one file, while your session lasts and you are in its Room, and four hours at most. */
+  preview_files: { input: PreviewFilesInput; output: FilePreviews };
   /** Get the frame that shows, in the console, the Window of a report that waits, whatever its access, for four hours at most. The members of its Room read in the Logbook that a moderator opened it. For the moderators of this Cahut. */
   preview_reported_window: { input: PreviewReportedInput; output: ReportedPreview };
   /** Show the catalog of the skills of this Cahut as AIs receive it in the description of find_skills, the bytes it takes, its budget, and the skills that do not fit. For the administrators of the Cahut. */
@@ -2349,6 +2567,8 @@ export interface CahutOperations {
   reinstate_window: { input: ReinstateInput; output: Moderated };
   /** Remove a person from a team Room, or leave it yourself. They no longer open or publish its Windows. A Room keeps at least one owner. */
   remove_room_member: { input: RemoveMemberInput; output: RoomDetail };
+  /** Change the name of a file in the library of its Room. The Windows that show it stay as they are. */
+  rename_file: { input: RenameFileInput; output: LibraryFile };
   /** Change the name of a Window of this Cahut, the last part of its address, <domain>/<room>/<name>/. Its title, its id and its permanent address stay. The old address stops working at once, and its name is free in the Room: rename_window back to it undoes the change, while no other Window takes it. */
   rename_window: { input: RenameInput; output: Window };
   /** Report a Window of this Cahut to its moderators, from the page /-/report, without an account: its address, what is wrong with it, and an explanation. */
@@ -2411,6 +2631,8 @@ export interface CahutOperations {
   sign_in_to_windows: { input: SignInToWindowsInput; output: ReaderCode };
   /** End the session you signed in with, and the sessions it opened to read Windows. */
   sign_out: { input: SignOutInput; output: SignedOut };
+  /** Start sending a file to the library of a Room. Send its bytes in parts to the address of the upload, then call finish_upload: the file enters the library, or replaces another, only then. An upload left unfinished is erased after 24 hours. */
+  start_upload: { input: StartInput; output: LibraryStarted };
   /** Suspend this Cahut, with a reason, after a decision of moderation or when its organization stops paying. It keeps everything: its people and their sessions, their AIs, its Rooms, its Windows and its Logbook. Until resume_cahut, it serves nothing to anyone but the administrators of the server: its Windows answer with a page that says it is suspended, and every call of a person, an AI or a service is refused. Its administrators receive the reason by e-mail when it sends e-mail. Suspending a suspended Cahut changes its reason only. For the administrators of the server. */
   suspend_cahut: { input: SuspendCahutInput; output: Settings };
   /** Put a Window of this Cahut in the trash: it no longer opens and leaves the lists, until restore_window brings it back as it was. */
@@ -2482,6 +2704,10 @@ export interface Refusals {
   account_rooms_shared: SharedRooms;
   /** this activation link is unknown, used or expired: ask an administrator of the Cahut for a new one */
   activation_link_gone: null;
+  /** this Cahut keeps {used}, and {added} more would take it past its limit of {limit}, set by the administrators of its server: {remedy}, or {ask} */
+  cahut_disk_limit: CahutDisk;
+  /** this Cahut has no room for {added} more, under the limit that the administrators of its server set: {remedy}, or {ask} */
+  cahut_disk_no_room: CahutNoRoom;
   /** the Cahut needs an administrator: make another person one first */
   cahut_needs_an_admin: null;
   /** no Cahut at {domain} on this server: list_domains gives them */
@@ -2492,6 +2718,8 @@ export interface Refusals {
   description_control: null;
   /** the description has {length} characters: use at most {limit}, a sentence or two */
   description_too_long: DescriptionLength;
+  /** the disk of the server is almost full, with {free} MiB free: nothing was added. Ask its administrator to make room, or purge Windows from the trash */
+  disk_almost_full: FreeSpace;
   /** {email} is already your e-mail address */
   email_already_yours: TakenEmail;
   /** this link is unknown, used or expired: change your address again from your account */
@@ -2502,6 +2730,16 @@ export interface Refusals {
   every_window_too_long: null;
   /** three skills of this Cahut are for every Window, the most it may: take the mark off one of them before you give it to another */
   every_window_too_many: null;
+  /** file {file} changed since the changed_at given: look at it again with list_files */
+  file_changed: NamedFile;
+  /** this file is empty: a library takes files that hold something */
+  file_empty: null;
+  /** name {name} is taken in the library of the Room {room}: choose another */
+  file_name_taken: TakenName;
+  /** no file {file}: list_files gives the names of the files of a Room */
+  file_not_found: NamedFile;
+  /** this file is too large: a file of a library holds 500 MB at most */
+  file_too_large: null;
   /** handle {handle}: use 2 to 32 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or a digit */
   handle_invalid: Handle;
   /** Knocks wait for you: answer them before you change your handle, since they name the addresses of your personal Room */
@@ -2540,6 +2778,8 @@ export interface Refusals {
   legal_link_in_french_only: LinkInFrenchOnly;
   /** {link}: give the address of a page, which starts with https://, such as https://example.org/terms, or leave it out to remove the link */
   legal_link_invalid: LegalLink;
+  /** this library holds 2,000 files, the most it may, those on their way included: delete some before you add others */
+  library_full: null;
   /** {listing}: give the address of the listing of this Cahut in the directory, such as https://claude.ai/directory/my-cahut, or leave it out to remove it */
   listing_invalid: Listing;
   /** name is empty */
@@ -2552,10 +2792,14 @@ export interface Refusals {
   no_mail_to_invite: null;
   /** this Cahut sends no e-mail: an administrator of the Cahut can give you a new link */
   no_password_link: null;
+  /** you are not in the Room {room}: only its members have access to it, and the owners of a team Room can add you */
+  not_in_room: OtherRoom;
   /** the password has {length} characters: use at most {limit} */
   password_too_long: Length;
   /** the password has {length} characters: use at least {limit} */
   password_too_short: Length;
+  /** {person} keep {used}, and {added} more would take them past the limit of each person in this Cahut, {limit}: {remedy}, or {ask} */
+  person_disk_limit: PersonDisk;
   /** report {report} is decided already: list_reports gives those that wait */
   report_decided: ReportRef;
   /** the note holds more than {limit} characters: keep it shorter */
@@ -2572,6 +2816,8 @@ export interface Refusals {
   room_name_yours: NewName;
   /** the Room {room} needs an owner: make another person one first */
   room_needs_an_owner: NoOwner;
+  /** no Room {room} among yours */
+  room_not_found: NamedRoom;
   /** this account is disabled: another administrator of the server can enable it */
   server_account_disabled: null;
   /** this activation link is unknown, used or expired: ask another administrator of the server for a new one, or run cahut admin link on the server */
@@ -2579,7 +2825,7 @@ export interface Refusals {
   /** invalid or ended session */
   session_ended: null;
   /** the Cahut of {domain} has people already: sign in at its console */
-  setup_done: Started;
+  setup_done: ServerStarted;
   /** this link to the first start does not work any more: it was used, it expired, or it is for another address; cahut setup, on the server, gives a new one */
   setup_link_gone: null;
   /** ends_at {ends_at} is past, and a share link ends between now and {latest}: give an end in between, or none for 7 days */
@@ -2640,6 +2886,8 @@ export interface Refusals {
   too_many_share_links_today: LinksMade;
   /** too many sign-ins at once: try again in a few seconds */
   too_many_sign_ins_at_once: null;
+  /** this upload is unknown, or it ended: start it again */
+  upload_ended: null;
   /** only the author of {room}/{window}, {author}, keeps it for themself */
   window_author_only: ByAuthor;
   /** name {name}: use 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or a digit */

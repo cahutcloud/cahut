@@ -130,3 +130,18 @@ const rules = new Intl.PluralRules(locale);
 export function plural(n: number, one: string, many: string): string {
 	return `${n.toLocaleString(locale)}${lang === "fr" ? "\u00a0" : " "}${rules.select(n) === "one" ? one : many}`;
 }
+
+const units = words({
+	en: { bytes: "bytes", kb: "KB", mb: "MB", gb: "GB" },
+	fr: { bytes: "octets", kb: "ko", mb: "Mo", gb: "Go" },
+});
+
+/** Says a size in bytes, as in "12 KB", "3.4 MB" or "10 GB", in units of 1000 bytes. */
+export function bytes(n: number): string {
+	const size = (v: number, unit: string, digits = 0, fixed = false) =>
+		`${v.toLocaleString(locale, { minimumFractionDigits: fixed ? digits : 0, maximumFractionDigits: digits })}${lang === "fr" ? "\u00a0" : " "}${unit}`;
+	if (n < 1000) return size(n, units.bytes);
+	if (n < 1000 * 1000) return size(Math.round(n / 1000), units.kb);
+	if (n < 1000 * 1000 * 1000) return size(n / 1000 / 1000, units.mb, 1, true);
+	return size(n / 1000 / 1000 / 1000, units.gb, 1);
+}

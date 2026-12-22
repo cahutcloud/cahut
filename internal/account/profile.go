@@ -19,7 +19,8 @@ const maxName = 200
 // The refusals of a name and of a new handle, which the console says in the
 // language of its person.
 var (
-	nameEmpty   = operation.NewRefusal("name_empty", operation.ErrInvalid, "name is empty")
+	// NameEmpty also refuses the new name of a file of a library.
+	NameEmpty   = operation.NewRefusal("name_empty", operation.ErrInvalid, "name is empty")
 	nameTooLong = operation.NewRefusal("name_too_long", operation.ErrInvalid, "name is longer than 200 bytes")
 	knocksWait  = operation.NewRefusal("handle_knocks_waiting", operation.ErrInvalid,
 		"Knocks wait for you: answer them before you change your handle, since they name the addresses of your personal Room")
@@ -39,7 +40,7 @@ type MovedRoom struct {
 func PersonName(s string) (string, error) {
 	name := strings.TrimSpace(s)
 	if name == "" {
-		return "", nameEmpty
+		return "", NameEmpty
 	}
 	if len(name) > maxName {
 		return "", nameTooLong

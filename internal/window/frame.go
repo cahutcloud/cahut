@@ -1,12 +1,11 @@
 package window
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/binary"
 	"strings"
 	"time"
+
+	"cahut.cloud/internal/credential"
 )
 
 // FrameTTL is how long the address of the frame of a Window lasts.
@@ -41,30 +40,28 @@ type Frame struct {
 	Expires int64 // Unix time
 }
 
-const (
-	frameSize = 8 + 1 + 8 + 8
-	macSize   = 16
-)
+const frameSize = 8 + 1 + 8 + 8
+
+// framePurpose is empty: of the addresses, the frame key signs those of
+// frames alone. It also derives the key of the :reader values, from a text
+// longer than a frame, which no frame can equal: see readerValue.
+const framePurpose = ""
 
 // Sign returns the capability and its signature, in base64url.
 func (f Frame) Sign(key []byte) string {
-	b := make([]byte, 0, frameSize+macSize)
+	b := make([]byte, 0, frameSize)
 	b = binary.BigEndian.AppendUint64(b, uint64(f.Window)) //nolint:gosec // ids and times are positive
 	b = append(b, f.Kind)
 	b = binary.BigEndian.AppendUint64(b, uint64(f.ID))      //nolint:gosec // ids and times are positive
 	b = binary.BigEndian.AppendUint64(b, uint64(f.Expires)) //nolint:gosec // ids and times are positive
-	return base64.RawURLEncoding.EncodeToString(append(b, mac(key, b)...))
+	return credential.SignCapability(key, framePurpose, b, "")
 }
 
 // VerifyFrame returns the capability that s signs with key, when the
 // signature holds and it has not expired.
 func VerifyFrame(key []byte, s string, now time.Time) (Frame, bool) {
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || len(b) != frameSize+macSize {
-		return Frame{}, false
-	}
-	data, sig := b[:frameSize], b[frameSize:]
-	if !hmac.Equal(sig, mac(key, data)) {
+	data, ok := credential.VerifyCapability(key, framePurpose, s, frameSize, "")
+	if !ok {
 		return Frame{}, false
 	}
 	f := Frame{
@@ -81,9 +78,3 @@ func VerifyFrame(key []byte, s string, now time.Time) (Frame, bool) {
 
 // frameKinds are the kinds of the frames that a Cahut signs.
 const frameKinds = string(FrameBySession) + string(FrameByPass) + string(FrameByConsole) + string(FrameByModerator) + string(FrameByHost)
-
-func mac(key, data []byte) []byte {
-	h := hmac.New(sha256.New, key)
-	h.Write(data)
-	return h.Sum(nil)[:macSize]
-}

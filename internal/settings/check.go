@@ -150,7 +150,7 @@ func CheckWindow(ctx context.Context, c *operation.Call, roomID int64, room stri
 // limit of its disk. A call that adds nothing, or frees bytes, always
 // passes.
 func CheckDisk(ctx context.Context, c *operation.Call, roomID, added int64) error {
-	return checkDisk(ctx, c, added, "purge Windows from the trash, since they still count",
+	return checkDisk(ctx, c, added, 0, remedyFiles,
 		func() (int64, error) { return ownerOf(ctx, c, roomID) })
 }
 
@@ -159,14 +159,32 @@ func CheckDisk(ctx context.Context, c *operation.Call, roomID, added int64) erro
 // disk. owner is the person of a personal skill, zero for a skill of the
 // Cahut. See docs/adr/0064-the-skills-of-a-cahut.md.
 func CheckSkillDisk(ctx context.Context, c *operation.Call, owner, added int64) error {
-	return checkDisk(ctx, c, added, "delete a skill, or purge Windows from the trash, since both count",
+	return checkDisk(ctx, c, added, 0, remedySkills,
 		func() (int64, error) { return owner, nil })
 }
 
-// checkDisk checks the limits of the disk for added bytes, with what frees
-// some in advice, and the person whose limit counts in an individual Cahut,
-// if any, from ownerOf.
-func checkDisk(ctx context.Context, c *operation.Call, added int64, advice string, ownerOf func() (int64, error)) error {
+// CheckFileDisk returns an error wrapping operation.ErrForbidden when adding
+// added bytes to the library of the Room roomID would take the Cahut past a
+// limit of its disk. See docs/adr/0067-a-library-of-files-in-each-room.md.
+func CheckFileDisk(ctx context.Context, c *operation.Call, roomID, added int64) error {
+	return checkFileDisk(ctx, c, roomID, added, 0)
+}
+
+// CheckFileAdded is CheckFileDisk for a file of size bytes that the library
+// holds already, at the end of its upload.
+func CheckFileAdded(ctx context.Context, c *operation.Call, roomID, size int64) error {
+	return checkFileDisk(ctx, c, roomID, size, size)
+}
+
+func checkFileDisk(ctx context.Context, c *operation.Call, roomID, added, counted int64) error {
+	return checkDisk(ctx, c, added, counted, remedyFiles,
+		func() (int64, error) { return ownerOf(ctx, c, roomID) })
+}
+
+// checkDisk checks the limits of the disk for added bytes, of which the
+// Cahut counts counted already, with what frees some in remedy, and the
+// person whose limit counts in an individual Cahut, if any, from ownerOf.
+func checkDisk(ctx context.Context, c *operation.Call, added, counted int64, remedy Remedy, ownerOf func() (int64, error)) error {
 	if added <= 0 {
 		return nil
 	}
@@ -179,11 +197,12 @@ func checkDisk(ctx context.Context, c *operation.Call, added int64, advice strin
 		if err != nil {
 			return err
 		}
+		used -= counted
 		if used+added > *l.Disk {
-			return operation.Forbiddenf("%s: %s, or %s",
-				full(c, kind, Bytes(added)+" more",
-					fmt.Sprintf("this Cahut keeps %s, and %s more would take it past its limit of %s", Bytes(used), Bytes(added), Bytes(*l.Disk))),
-				advice, askForMore(c))
+			if countless(c, kind) {
+				return cahutDiskNoRoom(CahutNoRoom{Added: Size(added), Remedy: remedy, Ask: askForMore(c)})
+			}
+			return cahutDiskLimit(CahutDisk{Used: Size(used), Added: Size(added), Limit: Size(*l.Disk), Remedy: remedy, Ask: askForMore(c)})
 		}
 	}
 	if kind == Individual && l.DiskPerPerson != nil {
@@ -198,14 +217,14 @@ func checkDisk(ctx context.Context, c *operation.Call, added int64, advice strin
 		if err != nil {
 			return err
 		}
+		u.Disk -= counted
 		if u.Disk+added > *l.DiskPerPerson {
-			who, err := holder(ctx, c, owner)
+			who, err := handleOf(ctx, c, owner)
 			if err != nil {
 				return err
 			}
-			return operation.Forbiddenf("%s %s, and %s more would take %s past the limit of each person in this Cahut, %s: "+
-				"%s, or %s",
-				who.keeps, Bytes(u.Disk), Bytes(added), who.them, Bytes(*l.DiskPerPerson), advice, askForMore(c))
+			return personDiskLimit(PersonDisk{Person: Keeper(who), Used: Size(u.Disk), Added: Size(added), Limit: Size(*l.DiskPerPerson),
+				Remedy: remedy, Ask: askForMore(c)})
 		}
 	}
 	return nil
@@ -215,10 +234,16 @@ func checkDisk(ctx context.Context, c *operation.Call, added int64, advice strin
 // that says so, except to a member of an individual Cahut, who gets no
 // count.
 func full(c *operation.Call, kind, what, counted string) string {
-	if kind == Individual && !c.Admin {
+	if countless(c, kind) {
 		return fmt.Sprintf("this Cahut has no room for %s, under the limit that the administrators of its server set", what)
 	}
 	return counted + ", set by the administrators of its server"
+}
+
+// countless reports whether a refusal gives the caller no count of the whole
+// Cahut: they are a member of an individual one.
+func countless(c *operation.Call, kind string) bool {
+	return kind == Individual && !c.Admin
 }
 
 // ownerOf returns the owner of the Room roomID, who in an individual Cahut
@@ -231,28 +256,34 @@ func ownerOf(ctx context.Context, c *operation.Call, roomID int64) (int64, error
 
 // person names the person whose limit a refusal speaks of: the caller, or
 // another, such as the owner of a Room that an administrator creates.
-type person struct{ has, holds, keeps, them string }
+type person struct{ has, holds string }
 
 func holder(ctx context.Context, c *operation.Call, userID int64) (person, error) {
-	if userID == c.Actor.UserID {
-		return person{has: "you have", holds: "you hold", keeps: "your Windows keep", them: "them"}, nil
+	handle, err := handleOf(ctx, c, userID)
+	if err != nil || handle == "" {
+		return person{has: "you have", holds: "you hold"}, err
 	}
-	var handle string
-	if err := c.Tx.QueryRowContext(ctx, "SELECT handle FROM users WHERE id = ?", userID).Scan(&handle); err != nil {
-		return person{}, err
-	}
-	return person{has: handle + " has", holds: handle + " holds", keeps: "the Windows of " + handle + " keep", them: "them"}, nil
+	return person{has: handle + " has", holds: handle + " holds"}, nil
 }
 
-// askForMore says how the caller gets a higher limit: an administrator of
-// the server raises it, an administrator of the Cahut asks them, and anyone
-// else asks an administrator of the Cahut.
-func askForMore(c *operation.Call) string {
+// handleOf returns the handle of the person userID, or none when they are
+// the caller.
+func handleOf(ctx context.Context, c *operation.Call, userID int64) (string, error) {
+	if userID == c.Actor.UserID {
+		return "", nil
+	}
+	var handle string
+	err := c.Tx.QueryRowContext(ctx, "SELECT handle FROM users WHERE id = ?", userID).Scan(&handle)
+	return handle, err
+}
+
+// askForMore returns who gives the caller a higher limit.
+func askForMore(c *operation.Call) Raiser {
 	if c.Actor.Kind == operation.Admin {
-		return "raise the limit with set_cahut_settings"
+		return raiserSelf
 	}
 	if c.Admin {
-		return "ask the administrators of the server for a higher limit"
+		return raiserServer
 	}
-	return "ask an administrator of the Cahut about a higher limit"
+	return raiserCahut
 }

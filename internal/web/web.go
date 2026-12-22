@@ -24,6 +24,7 @@ import (
 	"cahut.cloud/internal/cahut"
 	"cahut.cloud/internal/card"
 	"cahut.cloud/internal/console"
+	"cahut.cloud/internal/library"
 	"cahut.cloud/internal/notice"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/server"
@@ -148,6 +149,10 @@ type Server struct {
 	reports         *limiter // reports of Windows, by address
 	dataReads       *limiter // calls of pages to the data of their Window, by address and Window
 	dataWrites      *limiter // those that write
+	uploads         *limiter // calls that send files, by address
+	// patience is how long a part of a file may stay silent: UploadPatience,
+	// which tests shorten.
+	patience time.Duration
 
 	// cards are the cards of Windows drawn last, for the previews of their
 	// links.
@@ -225,6 +230,9 @@ func New(srv *server.Server, cfg Config, log *slog.Logger) *Server {
 	s.mux.HandleFunc("GET /-/frame/{capability}/{file...}", s.serveFrame)
 	s.mux.HandleFunc("POST /-/frame/{capability}/"+window.DataPath+"{rest...}", s.serveFrameData)
 	s.mux.HandleFunc("OPTIONS /-/frame/{capability}/"+window.DataPath+"{rest...}", preflightData)
+	// The files of the libraries of Rooms, for the console. See
+	// docs/adr/0067-a-library-of-files-in-each-room.md.
+	s.mux.HandleFunc("GET "+library.FilePrefix+"{capability}/{name}", s.serveFile)
 	s.mux.HandleFunc("GET "+window.PermanentPrefix+"{id}", s.servePermanent)
 	s.mux.HandleFunc("GET "+window.PermanentPrefix+"{id}/{file...}", s.servePermanent)
 	s.mux.HandleFunc("GET "+CardPath+"{file}", s.serveCard)
@@ -240,6 +248,7 @@ func New(srv *server.Server, cfg Config, log *slog.Logger) *Server {
 	s.mux.HandleFunc("POST /{room}/{window}/{rest...}", s.serveData)
 	s.mux.HandleFunc("OPTIONS /{room}/{window}/{rest...}", preflightData)
 
+	s.registerUploads()
 	s.visitors = newLimiter(SignInEvery, SignInBurst)
 	s.registrations = newLimiter(RegisterEvery, RegisterBurst)
 	s.tokens = newLimiter(TokenEvery, TokenBurst)
@@ -630,7 +639,8 @@ func (s *Server) listen(ctx context.Context, name, addr string, proxies []netip.
 
 // watchNotices sends, every hour until ctx is done, the notices that time
 // brings: the end of an access, the limits of each Cahut. See
-// docs/adr/0031-e-mail-through-a-relay.md.
+// docs/adr/0031-e-mail-through-a-relay.md. It also erases the uploads that
+// time ends: see docs/adr/0067-a-library-of-files-in-each-room.md.
 func (s *Server) watchNotices(ctx context.Context) {
 	tick := time.NewTicker(notice.Every)
 	defer tick.Stop()
@@ -643,6 +653,7 @@ func (s *Server) watchNotices(ctx context.Context) {
 		case <-tick.C:
 		}
 		s.SendNotices(ctx, time.Now())
+		s.ForgetUploads(ctx, time.Now())
 	}
 }
 
@@ -694,6 +705,28 @@ func (s *Server) SendNotices(ctx context.Context, now time.Time) {
 		}
 		if err != nil {
 			s.log.Warn("send notices", "cahut", d, "error", err)
+		}
+	}
+}
+
+// ForgetUploads erases, in every Cahut, the uploads left unfinished for a
+// day at now, with what they sent.
+func (s *Server) ForgetUploads(ctx context.Context, now time.Time) {
+	domains, err := s.srv.Domains(ctx)
+	if err != nil {
+		s.log.Warn("forget uploads", "error", err)
+		return
+	}
+	for _, d := range domains {
+		st, err := s.site(ctx, d)
+		forgotten := 0
+		if err == nil {
+			forgotten, err = st.cahut.Library.Forget(ctx, st.cahut.DB, now)
+		}
+		if err != nil {
+			s.log.Warn("forget uploads", "cahut", d, "error", err)
+		} else if forgotten > 0 {
+			s.log.Info("erased what unfinished uploads had sent", "cahut", d, "files", forgotten)
 		}
 	}
 }
