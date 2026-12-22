@@ -263,17 +263,10 @@ func (m movie) sound() bool {
 	return m.has("soun") && !slices.ContainsFunc(m.tracks, func(t *track) bool { return t.handler != "soun" && t.handler != "text" })
 }
 
-// hevc reports whether the video is in HEVC, which few browsers show.
+// hevc reports whether the video is in HEVC, or H.265, which few browsers
+// show.
 func (m movie) hevc() bool {
-	for _, t := range m.tracks {
-		switch t.codec {
-		case "hvc1", "hev1", "dvh1", "dvhe": // the last two are those of Dolby Vision
-			if t.handler == "vide" {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(m.tracks, func(t *track) bool { return t.handler == "vide" && unitCodecs[t.codec] })
 }
 
 // eraseMovie erases from an MP4 or a MOV all that does not play it.
@@ -286,21 +279,56 @@ func eraseMovie(src *source, e *eraser) error {
 	if m.fragmented || !m.has("vide") || m.has("") {
 		return errForeign
 	}
+	if !e.dry {
+		if err := m.rename(src, e); err != nil {
+			return err
+		}
+	}
 	if err := m.eraseSamples(src, e); err != nil {
 		return err
 	}
 	return m.eraseBoxes(src, e, m.moov)
 }
 
-// eraseSamples erases what no track that stays names, and every box beside
-// moov.
+// rename gives every box that goes its new name, and waits until the disk
+// holds it. A server that loses its power while the zeros are written then
+// finds a video that it understands: without its name, a track of zeros
+// would be one that it does not.
+//
+// It counts the pieces of the file apart: one that Cahut could read to its
+// end has no more of them now.
+func (m movie) rename(src *source, e *eraser) error {
+	src = newSource(src.ctx, src.r, src.size, bufferSize)
+	names := &eraser{f: e.f, src: e.src, names: true}
+	err := src.boxes(0, src.size, func(b box) error {
+		switch b.name {
+		case "ftyp", "mdat":
+			return nil
+		case "moov":
+			return m.eraseBoxes(src, names, b)
+		}
+		return names.box(b)
+	})
+	if err != nil || !names.dirty {
+		return err
+	}
+	e.dirty = true
+	return e.f.Sync()
+}
+
+// eraseSamples erases what no track that stays names, what the pictures
+// themselves tell, and every box beside moov.
 func (m movie) eraseSamples(src *source, e *eraser) error {
+	inside := newSource(src.ctx, src.r, src.size, unitBuffer)
 	var runs []*samples
 	for _, t := range m.tracks {
 		if !t.kept() {
 			continue
 		}
 		s, err := t.samples(src)
+		if err == nil {
+			s.units, err = t.eraseParameters(src, e)
+		}
 		if err == nil {
 			err = s.next()
 		}
@@ -330,9 +358,15 @@ func (m movie) eraseSamples(src *source, e *eraser) error {
 			return e.box(b)
 		}
 		at := b.body
+		looked := b.body // where the last samples end that Cahut looks into
 		s := first()
 		for ; s != nil && s.at < b.end; s = first() {
 			if s.at < b.body || s.end > b.end {
+				return errForeign
+			}
+			// What goes from a picture could be what another track needs,
+			// and no picture is looked at twice.
+			if s.at < looked || s.units != nil && s.at < at {
 				return errForeign
 			}
 			if s.at > at {
@@ -341,6 +375,12 @@ func (m movie) eraseSamples(src *source, e *eraser) error {
 				}
 			}
 			at = max(at, s.end)
+			if s.units != nil {
+				if err := s.eraseUnits(inside, e); err != nil {
+					return err
+				}
+				looked = s.end
+			}
 			if err := s.next(); err != nil {
 				return err
 			}
@@ -425,14 +465,17 @@ type samples struct {
 
 	file   *source // which counts the chunks
 	chunks table
-	runs   table // how many samples the chunks have, for each run of them
-	sizes  table // of each sample, unless they have one size
-	size   int64 // of every sample, or zero
+	runs   table  // how many samples the chunks have, for each run of them
+	sizes  table  // of each sample, unless they have one size
+	size   int64  // of every sample, or zero
+	units  *units // what the samples are made of, or nil when Cahut does not look into them
 
 	chunk, run int64 // how many were read
+	first      int64 // the number of the first sample of this chunk
 	each       int64 // samples in a chunk of this run
 	until      int64 // the chunk after which the next run starts
-	left       int64 // samples that no chunk had yet
+	count      int64 // samples of the track
+	left       int64 // those that no chunk had yet
 }
 
 // table is a table of a track: count entries of width bytes, from at.
@@ -457,7 +500,7 @@ func (s *source) table(b box, skip, width int64) (table, error) {
 		return table{}, err
 	}
 	t := table{
-		src:   newSource(s.r, s.size, tableBuffer),
+		src:   newSource(s.ctx, s.r, s.size, tableBuffer),
 		at:    b.body + skip + 4,
 		count: int64(binary.BigEndian.Uint32(h)),
 		width: width,
@@ -490,7 +533,8 @@ func (t *track) samples(src *source) (*samples, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.size, s.left = int64(binary.BigEndian.Uint32(h)), int64(binary.BigEndian.Uint32(h[4:]))
+	s.size, s.count = int64(binary.BigEndian.Uint32(h)), int64(binary.BigEndian.Uint32(h[4:]))
+	s.left = s.count
 	if s.size == 0 {
 		s.sizes, err = src.table(t.stsz, 8, 4)
 	} else if t.handler == "soun" {
@@ -529,6 +573,7 @@ func (s *samples) next() error {
 		if at > math.MaxInt64 {
 			return errForeign
 		}
+		s.first = s.count - s.left
 		size, err := s.sum()
 		if err != nil {
 			return err
@@ -585,14 +630,26 @@ func (s *samples) sum() (int64, error) {
 	}
 	var sum int64
 	for range s.each {
-		b, err := s.sizes.entry(s.sizes.count - s.left)
+		n, err := s.sizeOf(s.count - s.left)
 		if err != nil {
 			return 0, err
 		}
-		sum += int64(binary.BigEndian.Uint32(b))
+		sum += n
 		s.left--
 	}
 	return sum, nil
+}
+
+// sizeOf returns the size of the sample i.
+func (s *samples) sizeOf(i int64) (int64, error) {
+	if s.size > 0 {
+		return s.size, nil
+	}
+	b, err := s.sizes.entry(i)
+	if err != nil {
+		return 0, err
+	}
+	return int64(binary.BigEndian.Uint32(b)), nil
 }
 
 // pcm are the kinds of sound that are not compressed, with the bytes that
@@ -636,17 +693,31 @@ func (t *track) frame(src *source, size int64) (int64, error) {
 		return 0, err
 	}
 	channels, bits := int64(binary.BigEndian.Uint16(b[8:])), int64(binary.BigEndian.Uint16(b[10:]))
-	if binary.BigEndian.Uint16(b) == 2 {
-		if b, err = src.field(t.stsd, d+20, 28); err != nil {
+	var packet, moments int64 // what a packet takes, and how many moments it has
+	version2 := binary.BigEndian.Uint16(b) == 2
+	if version2 {
+		if b, err = src.field(t.stsd, d+20, 36); err != nil {
 			return 0, err
 		}
 		channels, bits = int64(binary.BigEndian.Uint32(b[12:])), int64(binary.BigEndian.Uint32(b[20:]))
+		packet, moments = int64(binary.BigEndian.Uint32(b[28:])), int64(binary.BigEndian.Uint32(b[32:]))
 	}
 	if width == 0 {
 		width = (bits + 7) / 8
 	}
-	if channels < 1 || channels > 256 || width < 1 || width > 8 || size != 1 && size != channels*width {
+	if channels < 1 || channels > 256 || width < 1 || width > 8 {
 		return 0, errForeign
 	}
-	return channels * width, nil
+	frame := channels * width
+	if version2 {
+		// Its values may take more than their bits, as 24 of them in 4 bytes.
+		if moments != 1 || packet < frame || packet > channels*8 {
+			return 0, errForeign
+		}
+		frame = packet
+	}
+	if size != 1 && size != frame {
+		return 0, errForeign
+	}
+	return frame, nil
 }

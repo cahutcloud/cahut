@@ -105,9 +105,9 @@ func readWebP(src *source) (picture, error) {
 	_, err := walkWebP(src, func(name string, off, n int64) error {
 		switch name {
 		case "VP8L":
-			p.perPixel = 8 // an image, and the one that it is made from
+			p.perPixel = max(p.perPixel, 8) // an image, and the one that it is made from
 		case "ALPH":
-			p.perPixel = 10.5 // the opacity is an image like the one above
+			p.perPixel = max(p.perPixel, 10.5) // the opacity is an image like the one above
 		case "EXIF":
 			if n > maxExif {
 				return errForeign

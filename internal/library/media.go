@@ -35,10 +35,10 @@ const (
 	maxImageSide = 1 << 16
 	// maxScans is how many times a progressive JPEG may go over its image.
 	// Encoders make about ten scans; a hostile one takes a few bytes, and
-	// as long to read as the whole image.
-	maxScans = 100
-	// decodeTime is how long Cahut reads one image, while the others wait.
-	decodeTime = 20 * time.Second
+	// as long to read as the whole image. maxScanned is how many pixels the
+	// scans go over, all together: those of the largest photo in ten scans.
+	maxScans   = 100
+	maxScanned = 10 * MaxPixels
 
 	thumbQuality = 80 // of its JPEG
 )
@@ -49,10 +49,13 @@ const (
 	warningHEVC = "hevc"
 )
 
-// decodeWait is how long an image waits for its turn: when many of them come
-// at once, those that would wait longer have no thumbnail. A test shortens
-// it.
-var decodeWait = time.Minute
+// decodeTime is how long Cahut reads one image, while the others wait, and
+// decodeWait how long one waits for its turn: when many of them come at once,
+// those that would wait longer have no thumbnail. A test shortens them.
+var (
+	decodeTime = 20 * time.Second
+	decodeWait = time.Minute
+)
 
 // media is what Cahut reads in a photo or a video.
 type media struct {
@@ -83,7 +86,7 @@ func examine(ctx context.Context, f *os.File, size int64, originals bool, named 
 	left := size
 	if !originals {
 		var err error
-		if left, err = StripLocation(f, size); err != nil {
+		if left, err = StripLocation(ctx, f, size); err != nil {
 			return media{}, size, err
 		}
 	}
@@ -91,7 +94,7 @@ func examine(ctx context.Context, f *os.File, size int64, originals bool, named 
 	m.Type = cmp.Or(m.Type, named)
 	if originals {
 		// Cahut did not clean it, whatever it holds.
-		t, _, err := look(f, size)
+		t, _, err := look(ctx, f, size)
 		m.Located = err != nil || t != traceNothing
 	}
 	if m.video() && first != nil {
@@ -107,10 +110,10 @@ func examine(ctx context.Context, f *os.File, size int64, originals bool, named 
 // of anything else. It never fails: what it cannot read stays empty.
 func read(ctx context.Context, f *os.File, size int64) media {
 	var m media
-	t, _, err := look(f, size)
+	t, _, err := look(ctx, f, size)
 	m.Located = err != nil || t == traceFound || t == traceUnknown
 
-	src := newSource(f, size, bufferSize)
+	src := newSource(ctx, f, size, bufferSize)
 	k, _ := kindOf(src)
 	m.Type = imageTypes[k]
 	switch k {
@@ -158,13 +161,13 @@ var decoding = make(chan struct{}, 1)
 // thumbnail. It leaves empty what it cannot read, or what would take too
 // much memory.
 func thumbnail(ctx context.Context, r io.ReaderAt, size int64) (width, height int, thumb []byte) {
-	src := newSource(r, size, bufferSize)
+	src := newSource(ctx, r, size, bufferSize)
 	k, err := kindOf(src)
 	if err != nil {
 		return 0, 0, nil
 	}
-	whole := func(r io.Reader) io.Reader { return bufio.NewReaderSize(r, bufferSize) }
-	config, err := decodeConfig(k, whole(io.NewSectionReader(r, 0, size)))
+	whole := func() io.Reader { return bufio.NewReaderSize(io.NewSectionReader(r, 0, size), bufferSize) }
+	config, err := decodeConfig(k, whole())
 	if err != nil || config.Width <= 0 || config.Height <= 0 {
 		return 0, 0, nil
 	}
@@ -189,7 +192,7 @@ func thumbnail(ctx context.Context, r io.ReaderAt, size int64) (width, height in
 	defer func() { <-decoding }()
 	ctx, cancel := context.WithTimeout(ctx, decodeTime)
 	defer cancel()
-	img, err := decode(k, whole(&boundReader{ctx, io.NewSectionReader(r, 0, size)}))
+	img, err := decode(k, &boundReader{ctx, whole()})
 	if err != nil {
 		return width, height, nil
 	}
@@ -210,7 +213,8 @@ func (p picture) fits(k kind, c image.Config) bool {
 	}
 	pixels := float64(c.Width) * float64(c.Height)
 	return c.Width <= maxImageSide && c.Height <= maxImageSide &&
-		pixels <= MaxPixels && pixels*perPixel <= maxDecoded && p.scans <= maxScans
+		pixels <= MaxPixels && pixels*perPixel <= maxDecoded &&
+		p.scans <= maxScans && pixels*float64(p.scans) <= maxScanned
 }
 
 // readPicture reads what decoding an image takes. It fails on one that is
@@ -266,7 +270,9 @@ func recovered(err *error) {
 	}
 }
 
-// boundReader stops the decoder that reads it once its context is done.
+// boundReader stops the decoder that reads it once its context is done. It
+// gives a few bytes at a time, since a few may say a lot: a scan of a JPEG
+// takes less than a hundred to go over an image where nothing changes.
 type boundReader struct {
 	ctx context.Context
 	r   io.Reader
@@ -276,7 +282,7 @@ func (b *boundReader) Read(p []byte) (int, error) {
 	if err := b.ctx.Err(); err != nil {
 		return 0, err
 	}
-	return b.r.Read(p)
+	return b.r.Read(p[:min(len(p), 512)])
 }
 
 // shrink returns img, whose canvas has the given size, with ThumbSide pixels

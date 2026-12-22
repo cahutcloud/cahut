@@ -173,6 +173,33 @@ func scans(n int) []byte {
 	return append(append(b, bytes.Repeat(append(segment(0xda, "\x01\x01\x00\x00\x00\x00"), 0, 0), n)...), 0xff, 0xd9)
 }
 
+// still is a progressive JPEG in grays, of side × side pixels, whose n scans
+// say in a few bytes each that nothing changes in all of its blocks.
+func still(side, n int) []byte {
+	size := binary.BigEndian.AppendUint16(binary.BigEndian.AppendUint16(nil, u16(side)), u16(side))
+	b := slices.Concat([]byte("\xff\xd8"),
+		segment(0xc2, "\x08"+string(size)+"\x01\x01\x11\x00"),
+		segment(0xdb, "\x00"+strings.Repeat("\x01", 64)),
+		// One code of one bit, which announces 14 more: how many blocks stay
+		// as they are.
+		segment(0xc4, "\x10\x01"+string(make([]byte, 15))+"\xe0"))
+	var bits, held int
+	scan := segment(0xda, "\x01\x01\x00\x01\x3f\x00")
+	put := func(v, width int) {
+		for bits, held = bits<<width|v, held+width; held >= 8; held -= 8 {
+			c := byte(bits >> (held - 8)) //nolint:gosec // the bits above are those of the bytes before
+			if scan = append(scan, c); c == 0xff {
+				scan = append(scan, 0)
+			}
+		}
+	}
+	for blocks := ((side + 7) / 8) * ((side + 7) / 8); blocks > 0; blocks -= 1<<15 - 1 {
+		put(1<<14-1, 15)
+	}
+	put(0x7f, 7)
+	return append(append(b, bytes.Repeat(scan, n)...), 0xff, 0xd9)
+}
+
 func TestBadImages(t *testing.T) {
 	photo := jpegOf(sketch(2000, 1500))
 	bad := map[string][]byte{
@@ -184,6 +211,7 @@ func TestBadImages(t *testing.T) {
 		"a PNG with no end of a side":     bigPNG(1<<20, 1, 8, 0, 0),
 		"a PNG that holds nothing":        bigPNG(2_000, 2_000, 8, 2, 0)[:60],
 		"a JPEG of a thousand scans":      scans(1000),
+		"40 million pixels in 100 scans":  still(6320, 100),
 		"a WebP of 16,384 × 16,384":       riff(part("VP8L", "\x2f\xff\xff\xff\x0f\x00")),
 		"a GIF of 65,535 × 65,535":        []byte("GIF89a\xff\xff\xff\xff\x00\x00\x00,\x00\x00\x00\x00\xff\xff\xff\xff\x00\x08"),
 		"a JPEG whose frame says nothing": append([]byte("\xff\xd8"), segment(0xc0, "")...),
@@ -205,6 +233,44 @@ func TestBadImages(t *testing.T) {
 	}
 }
 
+// The largest photos of a camera have a thumbnail, in as many scans as an
+// encoder makes.
+func TestFits(t *testing.T) {
+	for _, tc := range []struct {
+		width, height, scans int
+		want                 bool
+	}{
+		{6000, 4000, 10, true},
+		{4000, 3000, 41, true},
+		{6320, 6320, 10, true},
+		{6320, 6320, 13, false},
+		{4000, 3000, 42, false},
+		{100, 100, maxScans, true},
+		{100, 100, maxScans + 1, false},
+	} {
+		c := image.Config{ColorModel: color.YCbCrModel, Width: tc.width, Height: tc.height}
+		if got := (picture{perPixel: 1.5, scans: tc.scans}).fits(kindJPEG, c); got != tc.want {
+			t.Errorf("%d × %d in %d scans fits: %t, want %t", tc.width, tc.height, tc.scans, got, tc.want)
+		}
+	}
+}
+
+// A WebP may hold the opacity of an image and the image, in any order:
+// decoding it takes what the larger one does.
+func TestReadWebP(t *testing.T) {
+	opacity, exact := part("ALPH", "\x00"), part("VP8L", "\x2f\x00\x00\x00\x00")
+	for _, b := range [][]byte{riff(opacity, exact), riff(exact, opacity), riff(opacity, exact, exact)} {
+		p, err := readWebP(newSource(t.Context(), memory(b), int64(len(b)), bufferSize))
+		if err != nil || p.perPixel != 10.5 {
+			t.Errorf("a WebP takes %v bytes for each pixel, and %v, want 10.5", p.perPixel, err)
+		}
+	}
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
 // A decoder stops when whoever waits for it goes, or when it takes too long.
 func TestThumbnailStops(t *testing.T) {
 	b := photoJPEG(1)
@@ -217,6 +283,34 @@ func TestThumbnailStops(t *testing.T) {
 		if _, left, err := examine(ctx, onDisk(t, b), int64(len(b)), false, "", nil); !errors.Is(err, context.Canceled) || left != int64(len(b)) {
 			t.Errorf("examine, for nobody, of %s = %d bytes, %v", name, left, err)
 		}
+	}
+
+	// Whoever waits goes while an image is being decoded, one that takes few
+	// bytes and a lot of time.
+	slow := still(1600, 100)
+	ctx, cancel = context.WithCancel(t.Context())
+	given := 0
+	_, err := decode(kindJPEG, &boundReader{ctx, readerFunc(func(p []byte) (int, error) {
+		n := copy(p, slow[given:])
+		if given += n; given > len(slow)/4 {
+			cancel()
+		}
+		return n, nil
+	})})
+	if !errors.Is(err, context.Canceled) || given > len(slow)/2 {
+		t.Errorf("the decoder goes on for nobody: it read %d bytes of %d, and gives %v", given, len(slow), err)
+	}
+
+	// It takes too long.
+	if _, _, thumb := thumbnail(t.Context(), bytes.NewReader(slow), int64(len(slow))); thumb == nil {
+		t.Error("the image of the test has no thumbnail, however long it may take")
+	}
+	most := decodeTime
+	decodeTime = time.Millisecond
+	w, h, thumb := thumbnail(t.Context(), bytes.NewReader(slow), int64(len(slow)))
+	decodeTime = most
+	if w != 1600 || h != 1600 || thumb != nil {
+		t.Errorf("an image that takes too long: %d × %d, a thumbnail of %d bytes", w, h, len(thumb))
 	}
 
 	// Another image is being decoded: this one waits for its turn.
@@ -328,7 +422,7 @@ func TestOriginalsKeepLocation(t *testing.T) {
 
 func TestErasedChunksKeepTheirChecksums(t *testing.T) {
 	b := memory(photoPNG(6))
-	if _, err := strip(b, int64(len(b))); err != nil {
+	if _, err := strip(t.Context(), b, int64(len(b))); err != nil {
 		t.Fatal(err)
 	}
 	for at := len(pngMagic); at < len(b); {

@@ -2,6 +2,7 @@ package library
 
 import (
 	"bytes"
+	"errors"
 	"slices"
 	"strings"
 )
@@ -55,9 +56,11 @@ var (
 	photoBrands = []string{"mif1", "mif2", "msf1", "avif", "avis", "avci", "avcs", "jpeg", "jpgs", "j2ki", "crx "}
 	// What such a file calls itself when its first brand is a new one.
 	commonBrands = []string{"mif1", "heic", "avif"}
-	// Those of a sound, whose cover may be a track of pictures.
-	soundBrands = []string{"M4A ", "M4B ", "M4P ", "F4A ", "F4B "}
 )
+
+// movieBoxes are the boxes that make a video of a file without brands, as an
+// old MOV is.
+var movieBoxes = []string{"moov", "moof", "mdat", "wide", "free", "skip", "pnot"}
 
 // imageTypes holds the media types of the kinds of photos.
 var imageTypes = map[kind]string{
@@ -70,11 +73,11 @@ var imageTypes = map[kind]string{
 
 // movieType returns the media type of the video of src, by its first brand.
 func movieType(src *source) string {
-	b, err := src.bytes(0, min(src.size, 12))
-	if err != nil || len(b) < 12 || string(b[4:8]) != "ftyp" {
+	brands, _, err := brandsOf(src)
+	if err != nil || len(brands) == 0 {
 		return "video/quicktime" // an old one, which has no brand
 	}
-	switch brand := string(b[8:12]); {
+	switch brand := brands[0]; {
 	case brand == "qt  ":
 		return "video/quicktime"
 	case strings.HasPrefix(brand, "3gp"):
@@ -116,40 +119,62 @@ func kindOf(src *source) (kind, error) {
 			return kindForeign, nil
 		}
 	}
-	// The size of the first box comes before its name, and no text begins
-	// with a character so low.
-	if len(b) < 8 || b[0] >= ' ' {
-		return kindOther, nil
-	}
-	switch string(b[4:8]) {
-	case "ftyp":
-		return kindOfBrands(b), nil
-	case "moov", "mdat", "wide", "free", "skip", "pnot": // an old MOV has no brand
+	brands, movie, err := brandsOf(src)
+	switch {
+	case err != nil:
+		return kindOther, err
+	case len(brands) > 0:
+		return kindOfBrands(brands), nil
+	case movie:
 		return kindMovie, nil
 	}
 	return kindOther, nil
 }
 
-// kindOfBrands returns what the box of brands at the start of b says that
-// its file is.
-func kindOfBrands(b []byte) kind {
-	end := min(len(b), int(b[2])<<8|int(b[3])) // no list of brands is longer
-	var brands []string
-	for i := 8; i+4 <= end; i += 4 {
-		if i != 12 { // the version of the first brand
-			brands = append(brands, string(b[i:i+4]))
+// brandsOf goes through the boxes of a file until one that says what it is,
+// whatever comes before it, as those who read a video do. It returns its
+// brands, or none and whether the file is a video all the same.
+func brandsOf(src *source) (brands []string, movie bool, err error) {
+	for off := int64(0); off < src.size; {
+		b, err := src.box(off, src.size)
+		if errors.Is(err, errForeign) {
+			// One cut short is still a video. The size of a box comes before
+			// its name, and no text begins with a character so low.
+			h, err := src.bytes(off, 8)
+			cut := err == nil && (off > 0 || h[0] < ' ') && slices.Contains(movieBoxes, string(h[4:]))
+			return nil, movie || cut, nil
 		}
+		if err != nil {
+			return nil, false, err
+		}
+		switch b.name {
+		case "ftyp":
+			list, err := src.bytes(b.body, min(b.end-b.body, 512)) // no list is longer
+			if err != nil {
+				return nil, false, err
+			}
+			for i := 0; i+4 <= len(list); i += 4 {
+				if i != 4 { // the version of the first brand
+					brands = append(brands, string(list[i:i+4]))
+				}
+			}
+			return brands, true, nil
+		case "moov": // whatever follows
+			return nil, true, nil
+		}
+		movie = movie || slices.Contains(movieBoxes, b.name)
+		off = b.end
 	}
-	if len(brands) == 0 {
-		return kindMovie
-	}
+	return nil, movie, nil
+}
+
+// kindOfBrands returns what a file says that it is, by its brands.
+func kindOfBrands(brands []string) kind {
 	is := func(names []string) bool {
 		return slices.ContainsFunc(brands, func(b string) bool { return slices.Contains(names, b) })
 	}
 	first := brands[0]
 	switch {
-	case slices.Contains(soundBrands, first):
-		return kindOther
 	case slices.Contains(heicBrands, first):
 		return kindHEIC
 	case !slices.Contains(photoBrands, first) && !is(commonBrands):

@@ -2,9 +2,12 @@ package library
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
+	"errors"
 	"image"
 	"io"
+	"math/rand/v2"
 	"os"
 	"slices"
 	"strings"
@@ -14,7 +17,7 @@ import (
 // decoded returns the image that b holds, for a test to compare.
 func decoded(t testing.TB, b []byte) image.Image {
 	t.Helper()
-	k, err := kindOf(newSource(memory(b), int64(len(b)), bufferSize))
+	k, err := kindOf(newSource(t.Context(), memory(b), int64(len(b)), bufferSize))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +53,7 @@ func stripped(t *testing.T, b []byte) []byte {
 	if m := read(t.Context(), f, int64(len(b))); !m.Located {
 		t.Error("Cahut does not say that the file tells where it was taken")
 	}
-	left, err := StripLocation(f, int64(len(b)))
+	left, err := StripLocation(t.Context(), f, int64(len(b)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +70,7 @@ func stripped(t *testing.T, b []byte) []byte {
 		t.Error("Cahut says that a file that it cleaned may tell where it was taken")
 	}
 	// The end of an upload that is refused may be asked again.
-	again, err := StripLocation(f, int64(len(b)))
+	again, err := StripLocation(t.Context(), f, int64(len(b)))
 	if err != nil || again != left || !bytes.Equal(held(t, f), after) {
 		t.Errorf("a second cleaning gives %d bytes and %v, want %d, and the same file", again, err, left)
 	}
@@ -161,7 +164,7 @@ func TestStripLocation(t *testing.T) {
 }
 
 // movedBy returns the video b with the addresses of its samples moved.
-func movedBy(t *testing.T, b []byte, by int) []byte {
+func movedBy(t testing.TB, b []byte, by int) []byte {
 	t.Helper()
 	b = slices.Clone(b)
 	for at := 0; ; {
@@ -179,10 +182,11 @@ func movedBy(t *testing.T, b []byte, by int) []byte {
 }
 
 // playable returns the samples of the tracks of picture, sound and timecode
-// of b, in chunks, after the name of each.
+// of b, in chunks, after the name of each. It leaves out what the messages
+// that go with the pictures say to their maker alone.
 func playable(t testing.TB, b []byte) []string {
 	t.Helper()
-	src := newSource(memory(b), int64(len(b)), bufferSize)
+	src := newSource(t.Context(), memory(b), int64(len(b)), bufferSize)
 	m, err := readMovie(src)
 	if err != nil {
 		t.Fatal(err)
@@ -197,6 +201,10 @@ func playable(t testing.TB, b []byte) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
+		u, err := c.eraseParameters(src, &eraser{f: memory(b), src: newSource(t.Context(), memory(b), int64(len(b)), bufferSize), dry: true})
+		if err != nil {
+			t.Fatal(err)
+		}
 		for {
 			if err := s.next(); err != nil {
 				t.Fatal(err)
@@ -204,7 +212,7 @@ func playable(t testing.TB, b []byte) []string {
 			if s.over {
 				break
 			}
-			out = append(out, string(b[s.at:s.end]))
+			out = append(out, quiet(b[s.at:s.end], u))
 		}
 	}
 	return out
@@ -263,22 +271,39 @@ func TestStripBetweenSamples(t *testing.T) {
 func TestSoundThatIsNotCompressed(t *testing.T) {
 	stereo := string(make([]byte, 8)) + "\x00\x02\x00\x10" + string(make([]byte, 8)) // 2 channels of 16 bits
 	moments := [][]string{{"abcd", "efgh", "ijkl"}, {"mnop"}}
+	// The version 2 says the bytes of a packet, which may be more than its
+	// values take: here, 2 channels of 24 bits, each of them in 4 bytes.
+	version2 := func(bits, packet, frames int) string {
+		return "\x00\x02" + string(make([]byte, 6)) + "\x00\x03\x00\x10\xff\xfe\x00\x00\x00\x01\x00\x00" +
+			string(atom("", 72, 0, 0, 2, 0x7f000000, bits, 12, packet, frames)[4:])
+	}
+	wide := [][]string{{"abcdefgh", "ijklmnop"}}
 	for _, tc := range []struct {
 		name, codec, entry string
 		size               int
 		ok                 bool
+		chunks             [][]string
 	}{
-		{"one byte said", "sowt", stereo, 1, true},
-		{"its size said", "sowt", stereo, 4, true},
-		{"another size said", "sowt", stereo, 3, false},
-		{"by a codec that Cahut does not know", "ima4", stereo, 1, false},
+		{"one byte said", "sowt", stereo, 1, true, moments},
+		{"its size said", "sowt", stereo, 4, true, moments},
+		{"another size said", "sowt", stereo, 3, false, moments},
+		{"by a codec that Cahut does not know", "ima4", stereo, 1, false, moments},
+		{"version 2, one byte said", "lpcm", version2(24, 8, 1), 1, true, wide},
+		{"version 2, its size said", "lpcm", version2(24, 8, 1), 8, true, wide},
+		{"version 2, another size said", "lpcm", version2(24, 8, 1), 6, false, wide},
+		{"version 2, without a size", "lpcm", version2(24, 0, 1), 1, false, wide},
+		{"version 2, with less than its values take", "lpcm", version2(24, 4, 1), 1, false, wide},
+		{"version 2, several moments in a packet", "lpcm", version2(24, 8, 2), 1, false, wide},
 	} {
 		f := walk()
-		f.clips[1] = clip{id: 2, handler: "soun", codec: tc.codec, chunks: moments, size: tc.size, entry: tc.entry}
+		f.clips[1] = clip{id: 2, handler: "soun", codec: tc.codec, chunks: tc.chunks, size: tc.size, entry: tc.entry}
 		b := f.bytes()
 		if tc.ok {
-			if after := stripped(t, b); !bytes.Contains(after, []byte("abcdefghijkl")) || !bytes.Contains(after, []byte("mnop")) {
-				t.Errorf("%s: the sound is damaged", tc.name)
+			after := stripped(t, b)
+			for _, chunk := range tc.chunks {
+				if run := strings.Join(chunk, ""); !bytes.Contains(after, []byte(run)) {
+					t.Errorf("%s: %q is gone from the sound", tc.name, run)
+				}
 			}
 			continue
 		}
@@ -291,7 +316,7 @@ func TestSoundThatIsNotCompressed(t *testing.T) {
 func untouched(t *testing.T, name string, b []byte) {
 	t.Helper()
 	f := onDisk(t, b)
-	left, err := StripLocation(f, int64(len(b)))
+	left, err := StripLocation(t.Context(), f, int64(len(b)))
 	if err != nil || left != int64(len(b)) {
 		t.Errorf("%s: StripLocation gives %d and %v, want %d", name, left, err, len(b))
 	}
@@ -382,14 +407,17 @@ func TestLocated(t *testing.T) {
 		"an SVG":           []byte(`<svg xmlns="http://www.w3.org/2000/svg"><desc>` + place + `</desc></svg>`),
 		"a text":           []byte("At " + place),
 		"a text about BMW": []byte("BMW and MMs of " + place),
+		"a text of boxes":  []byte("the free world, at " + place),
 		"a PDF":            []byte("%PDF-1.7 " + place),
 		"a sound":          audio.bytes(),
-		"an M4A":           changed(video, "mp42", "M4A "),
+		"an M4A":           changed(audio.bytes(), "mp42", "M4A "),
+		"boxes of another": slices.Concat(atom("\x00\x01\x02\x03", place), atom("junk"), atom("more", place)),
+		"half a box":       atom("junk", place)[:20],
 		"an empty file":    nil,
 		"a byte":           {0},
 	} {
 		f := onDisk(t, b)
-		left, err := StripLocation(f, int64(len(b)))
+		left, err := StripLocation(t.Context(), f, int64(len(b)))
 		if err != nil || left != int64(len(b)) || !bytes.Equal(held(t, f), b) {
 			t.Errorf("%s: StripLocation changes it, or gives %d and %v", name, left, err)
 		}
@@ -399,12 +427,62 @@ func TestLocated(t *testing.T) {
 	}
 }
 
+// TestFirstBox checks that a video, or a photo made of boxes, is one
+// whatever box comes first in its file, as it is for those who read it.
+func TestFirstBox(t *testing.T) {
+	video, hevc := walk().bytes(), filmed("hvc1", 4, hvcC(4), nil, nil).bytes()
+	boxes := func(names ...string) (b []byte) {
+		for _, n := range names {
+			b = append(b, atom(n, place)...)
+		}
+		return b
+	}
+	for _, names := range [][]string{{"uuid"}, {"udta"}, {"PICT"}, {"junk"}, {"meta"}, {"junk", "free", "more"}, {"free"}} {
+		first := boxes(names...)
+		for _, b := range [][]byte{video, hevc, movedBy(t, video[24:], -24)} { // the last one has no brand
+			b = movedBy(t, slices.Concat(first, b), len(first))
+			want := playable(t, b)
+			after := stripped(t, b)
+			if got := playable(t, after); !slices.Equal(got, want) {
+				t.Errorf("after %q, the tracks that stay have %q, want %q", names, got, want)
+			}
+		}
+		b := movedBy(t, slices.Concat(first, hevc), len(first))
+		if m := read(t.Context(), onDisk(t, b), int64(len(b))); m.Warning != warningHEVC || m.Type != "video/mp4" {
+			t.Errorf("after %q, a video in H.265 = %+v", names, m)
+		}
+		b = slices.Concat(first, atom("ftyp", "heic", 0, "mif1heic"), atom("meta", place))
+		untouched(t, "a HEIC after "+strings.Join(names, ", "), b)
+		if m := read(t.Context(), onDisk(t, b), int64(len(b))); m.Warning != warningHEIC || m.Type != "image/heic" {
+			t.Errorf("after %q, a HEIC = %+v", names, m)
+		}
+	}
+	untouched(t, "a video cut short after a box of its own", append(boxes("uuid"), atom("moov", place)[:30]...))
+	untouched(t, "a fragment", slices.Concat(atom("styp", "msdh", 0, "msdhmsix"), atom("sidx"), atom("moof", place), atom("mdat")))
+	untouched(t, "a fragment that starts with its description", atom("moof", place))
+}
+
+// TestSoundWithAPicture checks a file that says that it is a sound, and
+// holds a video.
+func TestSoundWithAPicture(t *testing.T) {
+	for _, brand := range []string{"M4A ", "M4B "} {
+		b := bytes.Replace(walk().bytes(), []byte("mp42"), []byte(brand), 1)
+		want := playable(t, b)
+		if after := stripped(t, b); !slices.Equal(playable(t, after), want) {
+			t.Errorf("%s: the tracks that stay have changed", brand)
+		}
+		if m := read(t.Context(), onDisk(t, b), int64(len(b))); m.Type != "video/mp4" {
+			t.Errorf("%s: its type is %s", brand, m.Type)
+		}
+	}
+}
+
 func TestStripLocationAfterTheImage(t *testing.T) {
 	video := walk().bytes()
 	for name, photo := range map[string][]byte{"JPEG": photoJPEG(1), "PNG": photoPNG(1), "WebP": photoWebP(t, 1)} {
 		b := slices.Concat(photo, video)
 		f := onDisk(t, b)
-		left, err := StripLocation(f, int64(len(b)))
+		left, err := StripLocation(t.Context(), f, int64(len(b)))
 		if err != nil || left != int64(len(photo)) {
 			t.Fatalf("%s: %d bytes are left, and %v, want the %d of the image", name, left, err, len(photo))
 		}
@@ -416,13 +494,13 @@ func TestStripLocationAfterTheImage(t *testing.T) {
 		if m := read(t.Context(), f, left); m.Located || m.Thumbnail == nil {
 			t.Errorf("%s: once cut, the photo has %d bytes of thumbnail, and Located is %t", name, len(m.Thumbnail), m.Located)
 		}
-		if again, err := StripLocation(f, int64(len(b))); err != nil || again != left {
+		if again, err := StripLocation(t.Context(), f, int64(len(b))); err != nil || again != left {
 			t.Errorf("%s: asked again, StripLocation gives %d and %v, want %d", name, again, err, left)
 		}
 		if err := f.Truncate(left); err != nil {
 			t.Fatal(err)
 		}
-		if again, err := StripLocation(f, left); err != nil || again != left {
+		if again, err := StripLocation(t.Context(), f, left); err != nil || again != left {
 			t.Errorf("%s: asked after the cut, StripLocation gives %d and %v, want %d", name, again, err, left)
 		}
 	}
@@ -449,23 +527,157 @@ func TestStripLocationResumes(t *testing.T) {
 		"JPEG": append(photoJPEG(6), place...), "PNG": photoPNG(6), "WebP": photoWebP(t, 6), "MP4": walk().bytes(),
 	} {
 		whole := memory(slices.Clone(b))
-		left, err := strip(whole, int64(len(b)))
+		left, err := strip(t.Context(), whole, int64(len(b)))
 		if err != nil {
 			t.Fatal(err)
 		}
 		stops := 0
 		for ; ; stops++ {
 			f := &halted{memory(slices.Clone(b)), stops}
-			if _, err := strip(f, int64(len(b))); err == nil {
+			if _, err := strip(t.Context(), f, int64(len(b))); err == nil {
 				break
 			}
-			if again, err := strip(f.memory, int64(len(b))); err != nil || again != left || !bytes.Equal(f.memory, whole) {
+			if again, err := strip(t.Context(), f.memory, int64(len(b))); err != nil || again != left || !bytes.Equal(f.memory, whole) {
 				t.Errorf("%s: stopped after %d writes, then asked again, it gives %d and %v, want %d; the same file: %t",
 					name, stops, again, err, left, bytes.Equal(f.memory, whole))
 			}
 		}
 		if stops < 4 {
 			t.Errorf("%s: it takes %d writes, and the test stops none of them", name, stops)
+		}
+	}
+}
+
+// The power may go at any moment of a cleaning, too: then the disk holds
+// some of what was written since the last time that Cahut waited for it, and
+// not the rest. The end of the upload, asked again, finishes it.
+func TestStripLocationAfterAPowerCut(t *testing.T) {
+	inside := filmed("avc1", 4, avcC(4, "gsps"), []string{messages(sei264, message(5, maker+strings.Repeat(place, 50)))}, nil)
+	for name, b := range map[string][]byte{
+		"JPEG": append(photoJPEG(6), place...), "PNG": photoPNG(6), "WebP": photoWebP(t, 6),
+		"MP4": walk().bytes(), "MP4 with messages": inside.bytes(),
+	} {
+		whole := memory(slices.Clone(b))
+		left, err := strip(t.Context(), whole, int64(len(b)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cuts, wrong := 0, 0
+		cut := func(safe memory, writes []func(memory)) {
+			luck := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // the same cuts at each run
+			for i := range 200 + 2*len(writes) {
+				m := slices.Clone(safe)
+				for j, write := range writes {
+					switch { // one alone is there, or one alone is missing, or any
+					case i < len(writes) && i != j, i-len(writes) == j, i >= 2*len(writes) && luck.IntN(2) == 0:
+						continue
+					}
+					write(m)
+				}
+				cuts++
+				if again, err := strip(t.Context(), m, int64(len(b))); err != nil || again != left || !bytes.Equal(m, whole) {
+					wrong++
+				}
+			}
+		}
+		f := &lost{memory: slices.Clone(b), safe: slices.Clone(b), cut: cut}
+		if _, err := strip(t.Context(), f, int64(len(b))); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Sync(); err != nil { // as the end of the upload does
+			t.Fatal(err)
+		}
+		if wrong > 0 || cuts < 200 {
+			t.Errorf("%s: %d power cuts of %d leave a file that is not cleaned the next time", name, wrong, cuts)
+		}
+	}
+}
+
+// Whoever waits for a cleaning may go: it stops there, however long the file.
+func TestStripLocationStops(t *testing.T) {
+	photo := photoJPEG(1)
+	long := slices.Concat(photo[:len(photo)-2], bytes.Repeat([]byte{0xff}, 1<<20), []byte{0xd9})
+	for name, b := range map[string][]byte{"a JPEG": long, "a video": append(walk().bytes(), atom("free", make([]byte, 1<<20))...)} {
+		for reads := range 12 {
+			ctx, cancel := context.WithCancel(t.Context())
+			f := &impatient{memory: slices.Clone(b), left: 1 + reads, cancel: cancel}
+			_, err := strip(ctx, f, int64(len(b)))
+			if !errors.Is(err, context.Canceled) || f.left < 0 {
+				t.Errorf("%s: whoever waits goes after %d reads, and strip gives %v after %d more", name, 1+reads, err, -f.left)
+			}
+		}
+	}
+}
+
+// impatient is a file whose person goes after some reads.
+type impatient struct {
+	memory
+	left   int
+	cancel func()
+}
+
+func (l *impatient) ReadAt(p []byte, off int64) (int, error) {
+	if l.left--; l.left <= 0 {
+		l.cancel()
+	}
+	return l.memory.ReadAt(p, off)
+}
+
+// What follows the version of a JFIF and its density is a small image, which
+// nobody shows, or anything. So is what follows the colors that Adobe says.
+func TestStripJFIF(t *testing.T) {
+	const kept = "JFIF\x00\x01\x02\x01\x00\x48\x00\x48"
+	for name, rest := range map[string]string{
+		"a small image":         "\x01\x02" + "\x10\x20\x30\x40\x50\x60" + place,
+		"no small image":        "\x00\x00" + place,
+		"one that is too large": "\xff\xff" + place,
+	} {
+		b := withSegments(jpegOf(sketch(48, 32)), segment(0xe0, kept+rest))
+		after := stripped(t, b)
+		if want := segment(0xe0, kept+string(make([]byte, len(rest)))); !bytes.Contains(after, want) {
+			t.Errorf("%s: the segment is not %q", name, want)
+		}
+		if !samePixels(decoded(t, b), decoded(t, after)) {
+			t.Errorf("%s: the image is not the same", name)
+		}
+	}
+	const adobe = "Adobe\x00\x64\x00\x00\x00\x00\x01"
+	b := withSegments(jpegOf(sketch(48, 32)), segment(0xee, adobe+place))
+	if after := stripped(t, b); !bytes.Contains(after, segment(0xee, adobe+string(make([]byte, len(place))))) {
+		t.Error("what Adobe says of the colors is gone")
+	}
+	short := withSegments(jpegOf(sketch(48, 32)), segment(0xe0, kept[:7]), segment(0xfe, place))
+	if after := stripped(t, short); !bytes.Contains(after, segment(0xe0, kept[:7])) {
+		t.Error("a short segment has changed")
+	}
+}
+
+// TestEndOfScan compares where the data of an image ends with a reading of
+// one byte after the other, wherever the buffer stops.
+func TestEndOfScan(t *testing.T) {
+	slow := func(b []byte) int64 {
+		for i := 0; i+1 < len(b); i++ {
+			if c := b[i+1]; b[i] != 0xff || c == 0xff {
+				continue
+			} else if c != 0 && (c < 0xd0 || c > 0xd7) {
+				return int64(i)
+			}
+			i++
+		}
+		return -1
+	}
+	luck := rand.New(rand.NewPCG(3, 4)) //nolint:gosec // the same data at each run
+	for range 20_000 {
+		b := make([]byte, 1+luck.IntN(60))
+		for i := range b {
+			b[i] = "\xff\xff\xff\x00\x00\xd0\xd7\x12\x34\xd9"[luck.IntN(9+luck.IntN(20)/19)]
+		}
+		got, err := endOfScan(newSource(t.Context(), memory(b), int64(len(b)), 8), 0)
+		if err != nil {
+			got = -1
+		}
+		if want := slow(b); got != want {
+			t.Fatalf("the data % x ends at %d, want %d", b, got, want)
 		}
 	}
 }
@@ -477,7 +689,7 @@ func (brokenDisk) ReadAt([]byte, int64) (int, error) { return 0, os.ErrPermissio
 
 func TestStripLocationOfABrokenDisk(t *testing.T) {
 	b := photoJPEG(1)
-	if _, err := strip(brokenDisk{b}, int64(len(b))); err == nil {
+	if _, err := strip(t.Context(), brokenDisk{b}, int64(len(b))); err == nil {
 		t.Error("a file that cannot be read is taken for one that Cahut does not understand")
 	}
 }
@@ -486,23 +698,41 @@ func TestStripLocationOfABrokenDisk(t *testing.T) {
 // another, and none has it read far more than its size.
 func TestStripLocationIsBounded(t *testing.T) {
 	const pieces = 3 << 20
-	header := pngOf(sketch(1, 1))[:33]
+	header, photo := pngOf(sketch(1, 1))[:33], photoJPEG(1)
 	video := walk()
 	video.clips = video.clips[:1]
 	many := video.bytes()
 	for name, b := range map[string][]byte{
 		"a JPEG of empty segments": append([]byte("\xff\xd8"), bytes.Repeat([]byte("\xff\xfe\x00\x02"), pieces)...),
 		"a JPEG of fill bytes":     append([]byte("\xff\xd8"), bytes.Repeat([]byte("\xff"), pieces)...),
+		"a JPEG whose image fills": slices.Concat(photo[:len(photo)-2], bytes.Repeat([]byte("\xff"), pieces)),
 		"a PNG of empty chunks":    slices.Concat(header, bytes.Repeat(chunk("tEXt", ""), pieces)),
 		"a WebP of empty chunks":   riff(readTestdata(t, "photo.webp")[12:], bytes.Repeat([]byte("XMP \x00\x00\x00\x00"), pieces)),
 		"a video of empty boxes":   append(slices.Clone(many), bytes.Repeat(atom("free"), pieces)...),
 	} {
 		c := &counted{memory: b}
-		if left, err := strip(c, int64(len(b))); err != nil || left != int64(len(b)) {
+		if left, err := strip(t.Context(), c, int64(len(b))); err != nil || left != int64(len(b)) {
 			t.Errorf("%s: strip gives %d and %v, want it untouched", name, left, err)
 		}
 		if c.written > 0 || c.read > 4*int64(len(b)) {
 			t.Errorf("%s: %d bytes read and %d written, for a file of %d", name, c.read, c.written, len(b))
+		}
+	}
+}
+
+// What a cleaning refuses, it refuses before it writes: it follows no more
+// pieces of a file when it changes it than when it reads it first.
+func TestStripLocationOfManyPieces(t *testing.T) {
+	video := walk().bytes()
+	for _, pieces := range []int{300_000, 400_000, 520_000, 600_000} {
+		b := append(slices.Clone(video), bytes.Repeat(atom("udta"), pieces)...)
+		f := memory(slices.Clone(b))
+		left, err := strip(t.Context(), f, int64(len(b)))
+		if err != nil || left != int64(len(b)) {
+			t.Fatalf("%d boxes: strip gives %d of %d bytes, and %v", pieces, left, len(b), err)
+		}
+		if tells(f) && !bytes.Equal(f, b) {
+			t.Errorf("%d boxes: the file is half clean", pieces)
 		}
 	}
 }
@@ -530,7 +760,7 @@ func TestEraseLongReferences(t *testing.T) {
 	long := bytes.Repeat(binary.BigEndian.AppendUint32(nil, 3), len(video.clips)+1)
 	video.clips[0].extra = [][]byte{atom("tref", atom("tmcd", 3), atom("sync", long))}
 	f := memory(video.bytes())
-	if _, err := strip(f, int64(len(f))); err != nil {
+	if _, err := strip(t.Context(), f, int64(len(f))); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(f, []byte("sync")) {

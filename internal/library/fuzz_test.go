@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"image"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -17,6 +18,10 @@ func FuzzStripJPEG(f *testing.F) {
 	f.Add(photoJPEG(6))
 	f.Add(slices.Concat(photoJPEG(1), []byte(place)))
 	f.Add(scans(3))
+	f.Add(still(64, 100))
+	f.Add(withSegments(jpegOf(sketch(8, 8)), segment(0xe0, "JFIF\x00\x01\x02\x01\x00\x48\x00\x48\x01\x01abc"+place)))
+	f.Add(withSegments(jpegOf(sketch(8, 8)), segment(0xee, "Adobe\x00\x64\x00\x00\x00\x00\x01"+place)))
+	f.Add(slices.Concat(jpegOf(sketch(8, 8))[:300], bytes.Repeat([]byte{0xff}, 300), []byte("\xd9"+place)))
 	f.Fuzz(checkStrip)
 }
 
@@ -34,7 +39,28 @@ func FuzzStripWebP(f *testing.F) {
 	f.Fuzz(checkStrip)
 }
 
+// spoken is a video in H.264 or in H.265 whose pictures tell the place.
+func spoken(h265 bool) []byte {
+	if h265 {
+		return filmed("hvc1", 4, hvcC(4, messages(sei265, message(5, maker+place))),
+			[]string{messages(sei265, message(5, maker+place+"\x00\x00"), message(1, "\x01"))},
+			[]string{messages(after265, message(132, "a sum"), message(5, maker+strings.Repeat(place, 12)))}).bytes()
+	}
+	return filmed("avc1", 4, avcC(4, "gsps", messages(sei264, message(5, maker+place))), []string{
+		"\x09\xf0",
+		messages(sei264, message(5, encoder+built)),
+		messages(sei264, message(5, maker+string(slices.Concat(traces()...))+"\x00\x00\x00"), message(4, "\xb5words")),
+	}, nil).bytes()
+}
+
 func FuzzStripMovie(f *testing.F) {
+	f.Add(spoken(false))
+	f.Add(spoken(true))
+	for _, name := range []string{"uuid", "udta", "junk", "meta", "free"} {
+		first := atom(name, place)
+		f.Add(slices.Concat(first, movedBy(f, walk().bytes(), len(first))))
+	}
+	f.Add(slices.Concat(atom("styp", "msdh", 0), atom("moof", place), atom("mdat")))
 	f.Add(walk().bytes())
 	wide := walk()
 	wide.wide, wide.between = true, "freeGPS "+place
@@ -58,7 +84,7 @@ func FuzzStripNumbers(f *testing.F) {
 	sound.clips[1].entry = string(make([]byte, 8)) + "\x00\x02\x00\x20" + string(make([]byte, 8))
 	bases := [][]byte{
 		still.bytes(), wide.bytes(), sound.bytes(), readTestdata(f, "phone.mov"),
-		photoJPEG(6), photoPNG(6), photoWebP(f, 6), loopWebP(f),
+		photoJPEG(6), photoPNG(6), photoWebP(f, 6), loopWebP(f), spoken(false), spoken(true),
 	}
 	for i := range bases {
 		f.Add(byte(i), []byte{})
@@ -91,11 +117,11 @@ func FuzzStripNumbers(f *testing.F) {
 func checkStrip(t *testing.T, b []byte) {
 	size := int64(len(b))
 	f := &counted{memory: slices.Clone(b)}
-	found, _, err := look(f, size)
+	found, _, err := look(t.Context(), f, size)
 	if err != nil {
 		t.Fatalf("look fails: %v", err)
 	}
-	left, err := strip(f, size)
+	left, err := strip(t.Context(), f, size)
 	if err != nil || left < 0 || left > size {
 		t.Fatalf("strip gives %d of %d bytes and %v", left, size, err)
 	}
@@ -116,15 +142,15 @@ func checkStrip(t *testing.T, b []byte) {
 	}
 	after := slices.Clone(f.memory)
 	for _, n := range []int64{size, left} { // before the file is cut, and after
-		if now, still, err := look(f, n); now != traceClean || still != left || err != nil {
+		if now, still, err := look(t.Context(), f, n); now != traceClean || still != left || err != nil {
 			t.Errorf("once cleaned, the file is %d, with %d bytes of %d, and %v", now, still, left, err)
 		}
 	}
-	if again, err := strip(f, size); again != left || err != nil || !bytes.Equal(f.memory, after) {
+	if again, err := strip(t.Context(), f, size); again != left || err != nil || !bytes.Equal(f.memory, after) {
 		t.Errorf("a second cleaning changes the file, or gives %d and %v, want %d", again, err, left)
 	}
 
-	k, _ := kindOf(newSource(f, size, bufferSize))
+	k, _ := kindOf(newSource(t.Context(), f, size, bufferSize))
 	if k == kindMovie {
 		if got, want := playable(t, after), playable(t, b); !slices.Equal(got, want) {
 			t.Errorf("the samples are %q, want %q", got, want)
@@ -149,6 +175,46 @@ func small(k kind, b []byte) image.Image {
 		return nil
 	}
 	return img
+}
+
+// FuzzEraseMessages cleans the units that go with the pictures of a video,
+// in H.264 and, when h265 is true, in H.265.
+func FuzzEraseMessages(f *testing.F) {
+	for _, m := range []string{
+		message(5, maker+place), message(5, encoder+built), message(5, "short"),
+		message(5, maker+place+"\x00\x00") + message(1, "\x01\x02"),
+		message(5, maker[:14]+"\x00\x00\x00\x00\x01\x00\x00\x03") + message(4, "\xb5words"),
+		message(300, strings.Repeat("a", 300)) + message(5, maker+strings.Repeat("\x00", 300)),
+	} {
+		f.Add([]byte(messages(sei264, m)), false)
+		f.Add([]byte(messages(sei265, m)+"\x00\x00\x03\x00\x00\x03"), true)
+	}
+	f.Fuzz(func(t *testing.T, b []byte, h265 bool) {
+		u := units{h265: h265, width: 4}
+		if len(b) == 0 || u.head(b[0]) == 0 {
+			return
+		}
+		was := slices.Clone(b)
+		changed, ok := eraseMessages(b, u.head(b[0]))
+		if !ok {
+			return
+		}
+		if changed == bytes.Equal(b, was) {
+			t.Errorf("% x became % x, and changed is %t", was, b, changed)
+		}
+		if got, want := quiet([]byte(unit(string(b))), &u), quiet([]byte(unit(string(was))), &u); got != want {
+			t.Errorf("the messages are %q, want %q", got, want)
+		}
+		if _, fine := flat(was); fine {
+			if _, fine = flat(b); !fine {
+				t.Errorf("% x became % x, which looks like several units", was, b)
+			}
+		}
+		once := slices.Clone(b)
+		if changed, ok := eraseMessages(b, u.head(b[0])); changed || !ok || !bytes.Equal(b, once) {
+			t.Errorf("a second time, % x became % x", once, b)
+		}
+	})
 }
 
 func FuzzCleanExif(f *testing.F) {
@@ -180,7 +246,7 @@ func FuzzCleanExif(f *testing.F) {
 func FuzzThumbnail(f *testing.F) {
 	for _, b := range [][]byte{
 		photoJPEG(6), photoPNG(6), photoWebP(f, 6), readTestdata(f, "drawing.webp"), loopWebP(f), scans(3),
-		jpegOf(sketch(700, 20)), pngOf(sketch(3, 900)),
+		jpegOf(sketch(700, 20)), pngOf(sketch(3, 900)), still(64, 100), still(1000, 20),
 		[]byte("GIF89a\x02\x00\x02\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff,\x00\x00\x00\x00\x02\x00\x02\x00\x00\x02\x02\x84Q\x00;"),
 	} {
 		f.Add(b)

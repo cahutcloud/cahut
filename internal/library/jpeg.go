@@ -80,27 +80,33 @@ func walkJPEG(src *source, visit func(marker byte, off, n int64) error) (int64, 
 // that is not one of its own.
 func endOfScan(src *source, off int64) (int64, error) {
 	for {
+		if _, err := src.bytes(off, 2); err != nil { // the marker takes two
+			return 0, err
+		}
 		b, err := src.some(off, src.size-off)
 		if err != nil {
 			return 0, err
 		}
-		i := bytes.IndexByte(b, 0xff)
-		if i < 0 {
-			off += int64(len(b))
-			continue
+		i := 0
+		for i+1 < len(b) {
+			if b[i] != 0xff {
+				next := bytes.IndexByte(b[i:], 0xff)
+				if next < 0 {
+					next = len(b) - i
+				}
+				i += next
+				continue
+			}
+			switch next := b[i+1]; {
+			case next == 0, next >= markerRST0 && next <= markerRST7:
+				i += 2
+			case next == 0xff: // one that fills
+				i++
+			default:
+				return off + int64(i), nil
+			}
 		}
 		off += int64(i)
-		if b, err = src.bytes(off, 2); err != nil {
-			return 0, err
-		}
-		switch next := b[1]; {
-		case next == 0, next >= markerRST0 && next <= markerRST7:
-			off += 2
-		case next == 0xff:
-			off++
-		default:
-			return off, nil
-		}
 	}
 }
 
@@ -121,8 +127,13 @@ func eraseJPEG(src *source, e *eraser) (int64, error) {
 			return marker == markerAPP0+app && bytes.HasPrefix(b, []byte(name))
 		}
 		switch {
-		case is(0, "JFIF\x00"), is(2, "ICC_PROFILE\x00"), is(14, "Adobe"):
+		case is(2, "ICC_PROFILE\x00"):
 			return nil
+		case is(0, "JFIF\x00"), is(14, "Adobe"):
+			// The version and the density of the one, and how the other says
+			// the colors, take 12 bytes. After them, a JFIF has the size of a
+			// small image, in two bytes, and the image. Then comes anything.
+			return e.zero(off+min(n, 12), n-min(n, 12))
 		case is(1, exifPrefix):
 			_, err := e.exif(src, off, n)
 			return err

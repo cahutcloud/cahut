@@ -167,7 +167,7 @@ func TestFinishKeepsOriginals(t *testing.T) {
 func TestFinishOfAVideo(t *testing.T) {
 	f := setup(t)
 	video := walk()
-	video.clips[0].codec = "hvc1"
+	video.clips[0].codec, video.clips[0].entry = "hvc1", visual(hvcC(4))
 	b := video.bytes()
 	first := withSegments(jpegOf(sketch(1280, 720)), segment(0xfe, place))
 	upload := f.whole(t, StartInput{Name: "marche.mp4"}, b, first)
@@ -239,7 +239,8 @@ func TestTypeOfTheBytes(t *testing.T) {
 		{"clip", noBrand, "video/quicktime"},
 		{"clip.mp4", movie("3gp4"), "video/3gpp"},
 		{"voice.m4a", voice.bytes(), "audio/mp4"},
-		{"voice.m4a", movie("M4A "), "audio/mp4"},
+		{"voice.m4a", bytes.Replace(voice.bytes(), []byte("mp42"), []byte("M4A "), 1), "audio/mp4"},
+		{"clip.m4a", movie("M4A "), "video/mp4"},
 		{"clip.webm", []byte("\x1a\x45\xdf\xa3 a video that Cahut does not read"), "video/webm"},
 		{"photo.jpg", []byte("a text"), "image/jpeg"},
 		{"notes.txt", []byte("a text"), "text/plain; charset=utf-8"},

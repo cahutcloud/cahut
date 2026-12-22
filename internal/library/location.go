@@ -2,6 +2,7 @@ package library
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -38,25 +39,26 @@ var errForeign = errors.New("this is not a file that Cahut understands whole")
 // is set to zero, and is not in the size returned: the caller cuts the file
 // there once its call has succeeded. Until then the file has the length
 // that its upload announced, and StripLocation, called again, gives the
-// same answer.
-func StripLocation(f *os.File, size int64) (int64, error) {
-	return strip(f, size)
+// same answer. So it does after an error, or once ctx has stopped it.
+func StripLocation(ctx context.Context, f *os.File, size int64) (int64, error) {
+	return strip(ctx, f, size)
 }
 
 // file is what Cahut cleans: a file of the disk, or the bytes of a test.
 type file interface {
 	io.ReaderAt
 	io.WriterAt
+	Sync() error
 }
 
-func strip(f file, size int64) (int64, error) {
+func strip(ctx context.Context, f file, size int64) (int64, error) {
 	// The file is read to its end before anything is written in it.
-	t, left, err := look(f, size)
+	t, left, err := look(ctx, f, size)
 	if err != nil {
 		return 0, err
 	}
 	if t == traceFound {
-		left, _, err = erase(f, size, false)
+		left, _, err = erase(ctx, f, size, false)
 	}
 	return left, err
 }
@@ -73,8 +75,8 @@ const (
 
 // look reads a file without changing it, and says what it holds of the
 // place where it was taken, and how many of its bytes a cleaning leaves.
-func look(f file, size int64) (trace, int64, error) {
-	src := newSource(f, size, bufferSize)
+func look(ctx context.Context, f file, size int64) (trace, int64, error) {
+	src := newSource(ctx, f, size, bufferSize)
 	k, err := kindOf(src)
 	if err != nil {
 		return traceUnknown, size, err
@@ -91,7 +93,7 @@ func look(f file, size int64) (trace, int64, error) {
 			return traceNothing, size, nil
 		}
 	}
-	left, clean, err := erase(f, size, true)
+	left, clean, err := erase(ctx, f, size, true)
 	switch {
 	case errors.Is(err, errForeign):
 		return traceUnknown, size, nil
@@ -110,9 +112,9 @@ func look(f file, size int64) (trace, int64, error) {
 // It goes through the file from its start to its end, and reads each piece
 // before it changes it. Whatever stops it, what it did leaves a file that
 // it understands, and finishes the next time.
-func erase(f file, size int64, dry bool) (left int64, clean bool, err error) {
-	src := newSource(f, size, bufferSize)
-	e := &eraser{f: f, src: newSource(f, size, bufferSize), dry: dry}
+func erase(ctx context.Context, f file, size int64, dry bool) (left int64, clean bool, err error) {
+	src := newSource(ctx, f, size, bufferSize)
+	e := &eraser{f: f, src: newSource(ctx, f, size, bufferSize), dry: dry}
 	k, err := kindOf(src)
 	if err != nil {
 		return size, false, err
@@ -141,9 +143,11 @@ func erase(f file, size int64, dry bool) (left int64, clean bool, err error) {
 // bufferSize is how much of a file Cahut holds at a time to follow it.
 const bufferSize = 64 << 10
 
-// A source reads a file through a buffer. Its reader goes forward, and may
-// step back a little: a file never has it read much more than its size.
+// A source reads a file through a buffer, until its context is done. Its
+// reader goes forward, and may step back a little: a file never has it read
+// much more than its size.
 type source struct {
+	ctx    context.Context
 	r      io.ReaderAt
 	size   int64
 	buf    []byte // of the file, from at
@@ -152,8 +156,8 @@ type source struct {
 	pieces int
 }
 
-func newSource(r io.ReaderAt, size int64, buffer int) *source {
-	return &source{r: r, size: size, space: make([]byte, buffer)}
+func newSource(ctx context.Context, r io.ReaderAt, size int64, buffer int) *source {
+	return &source{ctx: ctx, r: r, size: size, space: make([]byte, buffer)}
 }
 
 // piece counts one more piece of the file.
@@ -171,6 +175,9 @@ func (s *source) bytes(off, n int64) ([]byte, error) {
 		return nil, errForeign
 	}
 	if off < s.at || off+n > s.at+int64(len(s.buf)) {
+		if err := s.ctx.Err(); err != nil {
+			return nil, err
+		}
 		b := s.space[:min(int64(len(s.space)), s.size-off)]
 		s.buf, s.at = nil, off
 		if read, err := s.r.ReadAt(b, off); read < len(b) {
@@ -220,6 +227,7 @@ type eraser struct {
 	f     file
 	src   *source // apart from the one that follows the file, which reads elsewhere
 	dry   bool
+	names bool // it only changes the names of what goes, and sets nothing to zero yet
 	dirty bool
 }
 
@@ -230,7 +238,7 @@ func (e *eraser) done() bool {
 
 // zero sets n bytes at off to zero.
 func (e *eraser) zero(off, n int64) error {
-	for n > 0 && !e.done() {
+	for n > 0 && !e.done() && !e.names {
 		b, err := e.src.some(off, n)
 		if err != nil {
 			return err

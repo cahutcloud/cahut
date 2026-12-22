@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -56,9 +57,10 @@ type tag struct {
 	dir     []tag
 }
 
-// u16 and u32 write a number of the files of these tests, which are small.
+// u8, u16 and u32 write a number of the files of these tests, which are small.
 func u16(n int) uint16 { return uint16(n) } //nolint:gosec // see above
 func u32(n int) uint32 { return uint32(n) } //nolint:gosec // see above
+func u8(n int) byte    { return byte(n) }   //nolint:gosec // see above
 
 func text(id uint16, s string) tag { return tag{id: id, typ: 2, value: append([]byte(s), 0)} }
 
@@ -296,6 +298,7 @@ type clip struct {
 	size           int      // what its table says for every sample, or 0 for each its size
 	times          int      // how long a sample lasts
 	entry          string   // the end of its description
+	more           [][]byte // more descriptions
 	extra          [][]byte // more boxes of its trak
 }
 
@@ -378,7 +381,7 @@ func (c clip) trak(offsets []int, wide bool) []byte {
 		atom("minf",
 			atom("dinf", atom("dref", 0, 1, atom("url ", 1))),
 			atom("stbl",
-				atom("stsd", 0, 1, atom(c.codec, 0, 1, c.entry)),
+				atom("stsd", 0, 1+len(c.more), atom(c.codec, 0, 1, c.entry), bytes.Join(c.more, nil)),
 				atom("stts", 0, 1, n, max(c.times, 1)),
 				atom("stsc", 0, len(c.chunks), runs),
 				atom("stsz", 0, c.size, n, sizes),
@@ -392,9 +395,40 @@ func (c clip) trak(offsets []int, wide bool) []byte {
 	return atom("trak", in...)
 }
 
+// unit is a unit of H.264 or H.265 as a sample holds it: its length, then
+// its bytes, the first of which say what it is.
+func unit(data string) string {
+	return string(binary.BigEndian.AppendUint32(nil, u32(len(data)))) + data
+}
+
+// visual is the description of the pictures of a track, after its first
+// bytes: what every one has, then the box that says how to read them.
+func visual(record []byte) string { return string(make([]byte, 70)) + string(record) }
+
+// avcC and hvcC say how the pictures of a track are coded, whose units have
+// lengths of width bytes. They hold units themselves.
+func avcC(width int, units ...string) []byte {
+	b := []byte{1, 100, 0, 31, 0xfc | u8(width-1), 0xe0 | u8(len(units))}
+	for _, u := range units {
+		b = append(binary.BigEndian.AppendUint16(b, u16(len(u))), u...)
+	}
+	return atom("avcC", b, "\x01\x00\x03hpp")
+}
+
+func hvcC(width int, units ...string) []byte {
+	b := append(make([]byte, 21), 0xfc|u8(width-1), u8(1+len(units)))
+	b[0] = 1
+	b = append(b, "\xa1\x00\x02\x00\x04\x42\x01sp\x00\x04\x42\x01s2"...)
+	for _, u := range units {
+		b = append(b, u[0]>>1, 0, 1)
+		b = append(binary.BigEndian.AppendUint16(b, u16(len(u))), u...)
+	}
+	return atom("hvcC", b)
+}
+
 // The samples of the video that a test makes, which it finds again after.
 var (
-	pictures = [][]string{{"picture 1 ", "picture two "}, {"picture 3"}, {"a fourth picture"}}
+	pictures = [][]string{{unit("\x65picture 1 "), unit("\x41picture two ")}, {unit("\x41picture 3")}, {unit("\x41a fourth picture")}}
 	sounds   = [][]string{{"sound 1 ", "sound 2 "}, {"sound 3 "}, {"sound 4 "}}
 )
 
@@ -403,7 +437,7 @@ var (
 func walk() film {
 	return film{
 		clips: []clip{
-			{id: 1, handler: "vide", codec: "avc1", chunks: pictures, times: 40, extra: [][]byte{
+			{id: 1, handler: "vide", codec: "avc1", entry: visual(avcC(4, "gsps")), chunks: pictures, times: 40, extra: [][]byte{
 				atom("tref", atom("tmcd", 3), atom("chap", 5)),
 				atom("udta", atom("name", place)),
 				atom("meta", place),
@@ -429,8 +463,76 @@ func walk() film {
 	}
 }
 
+// message is a message of the units that go with the pictures: its kind,
+// its size and what it says.
+func message(kind int, says string) string {
+	var b []byte
+	for _, n := range []int{kind, len(says)} {
+		for ; n >= 255; n -= 255 {
+			b = append(b, 0xff)
+		}
+		b = append(b, u8(n))
+	}
+	return string(b) + says
+}
+
+// lost is a file of a disk that may lose its power: until Sync, it holds
+// each part of what was written to it or not, whatever the order.
+type lost struct {
+	memory
+	safe   memory // what the disk held at the last Sync
+	writes []func(memory)
+	cut    func(safe memory, writes []func(memory)) // called at each moment that ends with a Sync
+}
+
+func (l *lost) WriteAt(p []byte, off int64) (int, error) {
+	for at := off; at < off+int64(len(p)); { // a disk writes by sectors
+		end := min(at-at%512+512, off+int64(len(p)))
+		part := slices.Clone(p[at-off : end-off])
+		from := at
+		l.writes = append(l.writes, func(m memory) { copy(m[from:], part) })
+		at = end
+	}
+	return l.memory.WriteAt(p, off)
+}
+
+func (l *lost) Sync() error {
+	l.cut(l.safe, l.writes)
+	l.safe, l.writes = slices.Clone(l.memory), nil
+	return nil
+}
+
+// messages is the unit that holds them, after the bytes that say what it is.
+// No three bytes of it may look like the start of another unit: a 3 comes
+// between them.
+func messages(head string, all ...string) string {
+	b, zeros := []byte(head), 0
+	for _, c := range []byte(strings.Join(all, "") + "\x80") {
+		if zeros == 2 && c <= 3 {
+			b, zeros = append(b, 3), 0
+		}
+		b = append(b, c)
+		if zeros++; c != 0 {
+			zeros = 0
+		}
+	}
+	return string(b)
+}
+
+const (
+	sei264   = "\x06"     // the unit of messages of H.264
+	sei265   = "\x4e\x01" // that of H.265, before its picture
+	after265 = "\x50\x01" // and after it
+
+	maker   = "a maker unknown." // the identifier of a message, of 16 bytes
+	encoder = "\xdc\x45\xe9\xbd\xe6\xd9\x48\xb7\x96\x2c\xd8\x20\xd9\x23\xee\xef"
+	built   = "x264 - core 164 - H.264/MPEG-4 AVC codec"
+)
+
 // memory is a file in memory.
 type memory []byte
+
+func (m memory) Sync() error { return nil }
 
 func (m memory) ReadAt(p []byte, off int64) (int, error) { return bytes.NewReader(m).ReadAt(p, off) }
 
