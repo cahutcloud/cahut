@@ -53,7 +53,7 @@ The list of tools has a bound, 48 KB ([ADR 65](0065-the-list-of-tools-under-48-k
 - A call that holds no upload and no link of the Cahut is refused, and not logged: there is no one to name.
 - **The browser makes photos lighter**, 2,560 pixels on their long side, unless the person keeps the originals.
 - **The server erases where a photo or a video was taken**, from JPEG, PNG, WebP, MP4 and MOV files, whoever sends them, unless the person keeps the originals. It reads the format from the bytes, not from the name. From a photo go the GPS data, the XMP and IPTC blocks, the notes of the maker, and what follows the image, such as the video of a motion photo. From a video go its blocks of metadata, and every track but picture, sound and timecode: an action camera keeps a GPS track, and a drone writes its position as subtitles. The orientation and the date stay.
-- **Cahut says when a photo or a video may still tell where it was taken**: a HEIC photo, a video that it cannot read whole, an original kept on demand. It is said to whoever sends the file, in the console, on the page of a link and in the answer to `curl`, and to the AI that lists it.
+- **Cahut says when a photo or a video may still tell where it was taken**, which is each one that it did not clean whole: another format, such as HEIC, TIFF or AVIF, a file that it cannot read to its end, an original kept on demand. It is said to whoever sends the file, in the console, on the page of a link and in the answer to `curl`, and to the AI that lists it.
 - The server makes a thumbnail of each photo, 640 pixels at most. A video has the first image that the browser read, written again by the server.
 - The console says when a file will not show everywhere: a HEIC photo, an HEVC video. It keeps the file.
 

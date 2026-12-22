@@ -160,6 +160,7 @@ func (s *Service) writeVersion(id int64, version, from int, files []decoded) err
 | `css/a.css` dans `files` et dans `remove` | `"css/a.css" is in files and in remove: name it once` |
 | `files: [{CSS/a.css}]` | `"CSS/a.css" and "css/a.css" differ by their case alone` |
 | 498 fichiers de plus | `501 files, more than the 500 allowed` |
+| 501 `edits` | `501 edits, more than the 500 allowed` |
 
 - [ ] **Écrire** `TestUpdateLinksTheFilesThatStay` : après une mise à jour de `index.html`, `os.SameFile` est vrai pour `img/a.png` des deux versions, et faux pour `index.html`. L'ancienne version garde son texte.
 - [ ] Lancer `go test ./internal/window -run 'Compose|UpdateLinks'` : échec, `compose` n'existe pas.
@@ -359,7 +360,7 @@ Les routes, sans session, limitées par adresse (2 000 appels, puis dix par seco
   - `TestFinishTwice` : le second `finish_upload` du même envoi rend le même fichier, et la bibliothèque n'en a qu'un ;
   - `TestMadeUpUploadsAreNotLogged` : un secret inventé est refusé avec `upload_ended`, sans entrée au Logbook.
 - [ ] Les lancer : échec.
-- [ ] **Implémenter.** Les octets reçus sont la taille du fichier sur le disque, sans écriture en base. `http.ResponseController.SetReadDeadline` repousse la limite d'une minute à chaque lecture qui avance. `start_upload` vérifie le disque libre (`disk.Check`) sur la taille annoncée, et `Receive` tous les 8 Mio reçus, d'où qu'ils viennent. Un envoi n'a qu'un écrivain à la fois, morceaux et `finish_upload` compris. Un envoi terminé garde sa ligne, sans contenu, jusqu'à ce que `Forget` l'efface ; un envoi en cours est donc une ligne dont `content_id` n'est pas nul, et seul lui compte dans les limites.
+- [ ] **Implémenter.** Les octets reçus sont la taille du fichier sur le disque, sans écriture en base. `http.ResponseController.SetReadDeadline` repousse la limite d'une minute à chaque lecture qui avance. `start_upload` vérifie le disque libre (`disk.Check`) sur la taille annoncée, et `Receive` tous les 8 Mio reçus, d'où qu'ils viennent. Un envoi n'a qu'un écrivain à la fois, morceaux et `finish_upload` compris : le verrou se prend et se rend à l'intérieur de `Prepare`, puis d'`AfterCommit`, jamais de l'un à l'autre, puisque le registre n'appelle rien quand la transaction ne s'ouvre pas ; qui le reprend relit d'abord la ligne de l'envoi. Un envoi terminé garde sa ligne, sans contenu, jusqu'à ce que `Forget` l'efface ; un envoi en cours est donc une ligne dont `content_id` n'est pas nul, et seul lui compte dans les limites.
 - [ ] `go test ./internal/library ./internal/web` passe. **Commiter** : *Receive files in parts, and resume them.*
 
 ### Tâche 8 : les fichiers d'une Room
@@ -425,7 +426,7 @@ func read(ctx context.Context, f *os.File, size int64) media // never fails: wha
 - [ ] **Écrire les tests** :
   - `TestStripLocation`, un cas par format (JPEG, PNG, WebP, MP4, MOV) : la position n'est plus dans les octets, ni en EXIF, ni en XMP, ni en IPTC, ni dans les notes du fabricant, ni dans `udta`, `meta` et `uuid` (`©xyz`, `loci`, `com.apple.quicktime.location.ISO6709`) ; l'image se décode avec les mêmes pixels ; l'orientation et la date de prise de vue de la photo, celle de `mvhd` pour la vidéo, restent ;
   - `TestStripTimedMetadata` : dans une vidéo, toute piste autre que l'image (`vide`), le son (`soun`) et le minutage (`tmcd`) disparaît, comme `gpmd` d'une GoPro, `mebx` d'Apple ou les sous-titres d'un drone ; ses échantillons sont à zéro dans `mdat`, et les autres pistes gardent leurs octets ;
-  - `TestLocated` : `located` est vrai pour un HEIC, pour une vidéo fragmentée ou aux boîtes incohérentes, gardée sans être abîmée, et pour une photo ou une vidéo envoyée avec `originals` ; faux pour les autres ;
+  - `TestLocated` : `located` est vrai pour toute image et toute vidéo que le serveur n'a pas nettoyée en entier : un HEIC, un TIFF, un DNG, un AVIF, un JPEG tronqué, une vidéo fragmentée ou aux boîtes incohérentes, gardée sans être abîmée, et toute photo ou vidéo envoyée avec `originals` ; faux pour celles que le serveur a nettoyées, pour un GIF, un SVG et ce qui n'est ni image ni vidéo ;
   - `TestStripLocationAfterTheImage` : un JPEG suivi d'une vidéo, comme en font les téléphones, est coupé à la fin de l'image ;
   - `TestOriginalsKeepLocation` : avec `originals`, l'empreinte est celle du fichier envoyé ;
   - `TestThumbnail` : 4 000 × 3 000 donne 640 × 480 en JPEG ; l'orientation 6 donne 480 × 640 ;
@@ -488,7 +489,7 @@ export function DropZone(props: { target: Target; onAdded: (a: Added) => void })
 
 - [ ] `lighten` : un JPEG de plus de 2 560 pixels est réduit, en qualité 0,85 ; un HEIC que le navigateur sait lire devient un `.jpg` ; tout autre fichier part tel quel, comme une photo que la réduction alourdirait. L'orientation est appliquée.
 - [ ] `useUploads` : trois fichiers à la fois, un morceau après l'autre. Une coupure met l'envoi en `waiting`, puis `GET` donne l'octet où reprendre, avec des essais espacés de 1 à 30 secondes. Quitter la page annule les envois en cours, avec `keepalive`.
-- [ ] `DropZone` accepte le dépôt, le collage et le choix, et ignore `.DS_Store`. Textes : `Drop files here, paste them, or choose files` et la case `Keep the originals`, avec `Photos are made smaller, and where they were taken is erased.` Ce que disent `Added.warning` et, sans `Keep the originals`, `Added.located`, s'affiche sous le fichier, ici et donc aussi sur la page du lien, avec les textes de la tâche 13.
+- [ ] `DropZone` accepte le dépôt, le collage et le choix, et ignore `.DS_Store`. Textes : `Drop files here, paste them, or choose files` et la case `Keep the originals`, avec `Photos are made smaller, and where they were taken is erased.` Ce que disent `Added.warning` et `Added.located` s'affiche sous le fichier, ici et donc aussi sur la page du lien, avec les textes de la tâche 13.
 - [ ] Vérifier avec `make dev` et Chrome, par chrome-devtools : une photo de 12 mégapixels arrive en 2 560 pixels et sans position ; le réseau coupé au milieu d'une vidéo de 100 Mo puis rendu, l'empreinte du fichier reçu est la bonne ; avec la case cochée, elle est celle de l'original.
 - [ ] **Commiter** : *Send files from the console.*
 
@@ -509,7 +510,7 @@ export function DropZone(props: { target: Target; onAdded: (a: Added) => void })
 
 ### Tâche 14 : `from_file`
 
-**Fichiers.** Modifier `internal/window/{files,compose,window}.go`. Créer `internal/window/library_test.go`.
+**Fichiers.** Modifier `internal/window/{files,compose,window}.go`. Créer `internal/window/library.go` et `library_test.go`.
 
 **Interfaces.** Consomme `library.Find`, `Found`, `Collect` et :
 
