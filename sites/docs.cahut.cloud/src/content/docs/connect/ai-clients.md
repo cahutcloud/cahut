@@ -51,12 +51,18 @@ With those, name the skill, as in "Follow the skill relance-facture", or paste i
 
 ChatGPT keeps its own copy of the list of tools, and so of the catalogue. When a skill is added after you connected Cahut, or when a release of Cahut changes the tools, refresh that copy: in **Settings**, **Plugins**, open the app of Cahut, then **Manage app** and **Refresh tools**.
 
+## Files in each client
+
+An AI sees a photo that you attach to a conversation, but it does not hold the file, and cannot send it to Cahut. Ask it for the page: it gives you a link where you send your files, on any device. An AI with a terminal, such as Claude Code, sends the files of your computer itself. See [Files](/concepts/files/#send-files).
+
+The AI may ask for small previews of the photos and videos in your Rooms, to choose among them and to write their captions. They go to the company that runs it: see [What goes to the company that runs your AI](/concepts/files/#what-goes-to-the-company-that-runs-your-ai).
+
 ## Consent
 
 If you are not signed in to the console, you sign in first. Then the console shows:
 
 - **Who asks**: the name of the AI client, as it gives it, and the host the browser goes back to once you answer, such as `claude.ai`. Some clients, such as Claude Code, claude.ai and ChatGPT, describe themselves in a document on their own site, and the console names that site. A client that registered by itself could have chosen any name: connect it only if you started from it.
-- **What it may do**: read and publish, which is everything you can do in your Rooms, or read only, which is your Rooms, their Windows and the Logbook. A client that asks for read access cannot get more.
+- **What it may do**: read and publish, which is everything you can do in your Rooms, or read only, which is your Rooms, their Windows, their files and the Logbook. A client that asks for read access cannot get more.
 - **Where**: all your Rooms, including those you join later, or a list of them.
 
 **Connect** sends the browser back to the client, which receives its tokens. **Refuse** sends it back with nothing.

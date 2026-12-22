@@ -8,6 +8,7 @@ What makes a good Window of each kind. The look is the user's choice, or that of
 - The fonts of the system (`system-ui`, `Georgia`) need no file. A font of the brand goes among the files, in WOFF2, with an `@font-face` rule, and only when its license allows it.
 - Text that reads: body text at 4.5:1 against its background at least, headings and links in the color that the user asks for.
 - `<meta name="viewport" content="width=device-width, initial-scale=1">`, and a layout that holds from a phone to a large screen.
+- Photos come from the library of the user. Look at each one in small before you write its caption and its `alt` text, give it its `width` and `height` so that the page does not jump, and `loading="lazy"` below the first screen.
 
 ## Document
 
@@ -32,7 +33,7 @@ A presentation, shown on a screen or read alone.
 - Make each slide a `<section>` of 16:9 that scales with the screen, its text sized in container query units or `em`, and check that every slide holds its content without overflowing.
 - A small script of the deck's own shows one slide at a time: the arrow keys, Space, Page Up and Page Down, Home and End move between them, buttons do the same on touch screens, and the address carries the number of the slide, such as `#5`. The Window then declares that it runs scripts. Without the script, the slides follow one another down the page, and print one per page.
 - Speaker notes go in an `<aside>` that the screen hides.
-- An image needs a license that allows it, and goes among the files of the Window.
+- An image that is not the user's needs a license that allows it, and goes among the files of the Window.
 
 ## Dashboard
 
@@ -52,3 +53,4 @@ A few pages linked together, such as a guide or an event page.
 - Make each page as a document, with the same header, footer and style sheet.
 - `index.html` at the root opens first. Link the pages with relative paths: `about.html`, `guide/setup.html` and, from there, `../index.html`.
 - Put a short navigation in the header of every page.
+- In a gallery, open with the strongest photo, keep the others in the order of the event, and caption what the photo shows, not its file. A video gets `controls` and `preload="metadata"`, and never starts by itself with its sound.

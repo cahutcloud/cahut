@@ -14,7 +14,23 @@ var (
 		"this library holds 2,000 files, the most it may, those on their way included: delete some before you add others")
 	errUploadEnded = operation.NewRefusal("upload_ended", operation.ErrNotFound,
 		"this upload is unknown, or it ended: start it again")
+	errUploadIncomplete = operation.NewRefusalOf[UploadStands]("upload_incomplete", operation.ErrInvalid,
+		"{received} of {size} bytes received: send the rest, then finish again")
+	errUploadLarger = operation.NewRefusalOf[AnnouncedSize]("upload_larger_than_announced", operation.ErrInvalid,
+		"the file is larger than the {size} bytes announced: cancel this upload, then start again with its size")
 )
+
+// UploadStands fills the refusal of an upload that ends before its last byte.
+type UploadStands struct {
+	Received int64 `json:"received" jsonschema:"what arrived, in bytes"`
+	Size     int64 `json:"size" jsonschema:"what the upload announced, in bytes"`
+}
+
+// AnnouncedSize fills the refusal of a file that goes beyond what its upload
+// announced.
+type AnnouncedSize struct {
+	Size int64 `json:"size" jsonschema:"what the upload announced, in bytes"`
+}
 
 // The refusals of an upload link, whose reader may be a stranger to the Room,
 // without a session, or an AI that reads the answer of curl: they tell

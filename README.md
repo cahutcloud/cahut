@@ -119,6 +119,7 @@ Everything below works in the latest release.
 | Invitations | A Window sent by e-mail, to people of the Cahut or outside it, with a personal link in place of its Key |
 | Versions | Two versions kept per Window, a rollback in one gesture, and a trash |
 | Search | Find any page, deck or dashboard of your Rooms by a word of it or a tag |
+| Files | A library in each Room for the photos, videos and PDFs of its people, sent from the console, or at a link that the AI gives and that opens on a phone. Cahut erases where photos and videos were taken, and AIs place the files in Windows by their names |
 | Data | A SQLite database for each Window, on your server: polls, forms, petitions and trackers keep what their readers write |
 | Users and Rooms | The people of each Cahut and its admins, a personal Room for each person, team Rooms with owners and members |
 | Sign-in | Accounts of each Cahut, with a link by e-mail for a forgotten password |
@@ -147,7 +148,7 @@ The AI is the intended operator of Cahut, but never without guardrails.
 3. **The AI declares what it publishes.** Each version of a Window states whether its pages run scripts, the origins they load from and call, where their forms send, and the data they keep.
 4. **Per-agent permissions.** Each AI acts on behalf of a person, with the Rooms and the scope that person grants, revocable at any time.
 5. **Everything is logged.** Which AI, on whose behalf, which action, which result: the Logbook is readable in the console.
-6. **Data stays home.** Windows, their data and the Logbook live on your server.
+6. **Data stays home.** Windows, their data, the files of your Rooms and the Logbook live on your server. What an AI reads goes to the company that runs it.
 7. **Isolation.** Each Window runs in a sandbox: its scripts cannot read the other Windows, the console or the reader's session. The SQL of its data runs in a worker process of its own, confined by Landlock on Linux. The Cahuts of one server share nothing but the machine.
 
 | The AI does it alone (reversible) | A human approves (irreversible) |
@@ -255,7 +256,7 @@ Cahut is written in **Go**: a new, clean codebase built for Cahut, which one per
 | Hosting | One server holds one or more Cahuts, each with its own domain, people and data |
 | Language | Go |
 | AI interface | MCP over HTTP, with OAuth or a personal token |
-| Web console | A Preact app embedded in the binary, served under `/console/` of each Cahut, and under `/server/` for the administrators of the server, using the same API as the AIs: no capability is reserved for it |
+| Web console | A Preact app embedded in the binary, served under `/console/` of each Cahut, and under `/server/` for the administrators of the server, using the same API as the AIs. A few acts are kept for people, such as deleting a file or writing a skill |
 | Web and TLS | Built into the binary, automatic certificates with CertMagic, Windows at paths of their Cahut's domain, each in a CSP sandbox |
 | Database | SQLite in pure Go, so the binary stays static, one database per Cahut, and one per Window for its data, run in a confined process |
 | Authorization | Cahut's own minimal OAuth 2.1 server, built for MCP clients |
@@ -283,7 +284,7 @@ Releases are static binaries for linux/amd64 and linux/arm64, built by GoRelease
 
 ## Where Cahut stands
 
-Batches 0 to 11 are done. On 27 October 2026, the first version met its five success criteria on a fresh Ubuntu server, with Claude and ChatGPT ([acceptance](docs/recette-v0.md), in French):
+Batches 0 to 13 are done. On 27 October 2026, the first version met its five success criteria on a fresh Ubuntu server, with Claude and ChatGPT ([acceptance](docs/recette-v0.md), in French):
 
 | Criterion | Threshold |
 | --- | --- |

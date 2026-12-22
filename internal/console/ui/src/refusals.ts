@@ -206,6 +206,8 @@ const said = words<Sentences>({
 			`You and your AIs made ${plural(v.made, "share link", "share links")} in the last 24 hours, and ${v.limit} is the most: make the rest later.`,
 		too_many_sign_ins_at_once: "Too many sign-ins at once: try again in a few seconds.",
 		upload_ended: "This upload is over: it was canceled, it was left for too long, or the file it would replace was deleted. Send the file again.",
+		upload_incomplete: () => "This file did not arrive whole: try again.",
+		upload_larger_than_announced: (v) => `This file is larger than the size announced when it started, ${bytes(v.size)}: try again.`,
 		upload_link_ended: "This link no longer works: ask the person or the AI that gave it to you for a new one.",
 		upload_link_full: "This link takes 200 files and 2 GB in all, and this file goes beyond: ask the person or the AI that gave it to you for a new one.",
 		upload_link_no_room: "There is no room left for this file where it goes. The members of its Room can make some, from the console.",
@@ -359,6 +361,8 @@ const said = words<Sentences>({
 		too_many_sign_ins_at_once: "Trop de connexions en même temps : réessayez dans quelques secondes.",
 		upload_ended:
 			"Cet envoi a pris fin : il a été annulé, il est resté trop longtemps en attente, ou le fichier qu'il devait remplacer a été supprimé. Envoyez de nouveau le fichier.",
+		upload_incomplete: () => "Ce fichier n'est pas arrivé en entier : réessayez.",
+		upload_larger_than_announced: (v) => `Ce fichier dépasse la taille annoncée au début de son envoi, ${bytes(v.size)} : réessayez.`,
 		upload_link_ended: "Ce lien ne fonctionne plus : demandez-en un nouveau à la personne ou à l'IA qui vous l'a donné.",
 		upload_link_full:
 			"Ce lien accepte 200 fichiers et 2 Go en tout, et ce fichier va au-delà : demandez-en un nouveau à la personne ou à l'IA qui vous l'a donné.",

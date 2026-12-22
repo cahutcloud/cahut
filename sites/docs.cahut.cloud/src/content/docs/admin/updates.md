@@ -42,7 +42,7 @@ The administrators of the server find **Updates** in the [console of the server]
 4. It waits up to a minute for the service to answer on `http://127.0.0.1/-/healthz` with the new version, every Cahut open, which runs its migrations.
 5. If the service does not answer so, it stops it, puts back the previous binary and the copy of the databases, starts it again, and records the update as rolled back, with the reason.
 
-What happened during that minute is lost. The files of Windows are not copied: migrations do not touch them. The copy of the databases is not a backup: it holds the state before the last update only.
+What happened during that minute is lost. The files of Windows and of libraries are not copied: migrations do not touch them. The copy of the databases is not a backup: it holds the state before the last update only.
 
 ## Where you see what happened
 

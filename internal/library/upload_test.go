@@ -308,6 +308,7 @@ func TestFinishTooEarly(t *testing.T) {
 	if !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "1048576 of 3145728 bytes received: send the rest, then finish again") {
 		t.Errorf("finish_upload too early: %v", err)
 	}
+	refused(t, err, "upload_incomplete")
 	f.send(t, upload, mib, photo[mib:])
 	if _, err := f.finish(FinishInput{Upload: upload}); err != nil {
 		t.Errorf("finish_upload after the rest: %v", err)
@@ -563,12 +564,16 @@ func TestFinishRefusesALargerFile(t *testing.T) {
 	if err := os.WriteFile(f.where(t, upload), []byte("photos"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.finish(FinishInput{Upload: upload}); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "larger than the 5 bytes announced") {
+	_, err := f.finish(FinishInput{Upload: upload})
+	if !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "larger than the 5 bytes announced: cancel this upload, then start again with its size") {
 		t.Errorf("finish_upload = %v", err)
 	}
-	if got, err := f.s.Receive(context.Background(), f.db, upload, 6, strings.NewReader("")); got != 6 || !errors.Is(err, operation.ErrInvalid) {
+	refused(t, err, "upload_larger_than_announced")
+	got, err := f.s.Receive(context.Background(), f.db, upload, 6, strings.NewReader(""))
+	if got != 6 {
 		t.Errorf("a part = %d, %v", got, err)
 	}
+	refused(t, err, "upload_larger_than_announced")
 }
 
 func TestCancelUpload(t *testing.T) {

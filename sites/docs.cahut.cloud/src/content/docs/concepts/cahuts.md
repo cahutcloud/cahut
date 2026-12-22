@@ -21,7 +21,7 @@ Cahuts share nothing but the server. Each has:
 
 - its own people and Rooms: a person of one Cahut has no account in another;
 - its own tokens: a token of one Cahut is invalid in the others;
-- its own Windows and their files;
+- its own Windows and their files, and the libraries of its Rooms;
 - its own Logbook;
 - its own SQLite database, in a folder of its own.
 
@@ -38,13 +38,14 @@ The server keeps records of its own: the Cahuts and their domains, and the Logbo
 └── cahuts/
     ├── 1/
     │   ├── cahut.db       people, Rooms, tokens, Windows and Logbook of the first Cahut
+    │   ├── library/       the files of the libraries of its Rooms, each kept once
     │   └── windows/
     │       ├── 7/1/       the files of version 1 of Window 7
     │       └── 7/data/    the data of Window 7, data.db, and its copies
     └── 2/
 ```
 
-The folders of the Cahuts and of the Windows are named by their ids, not by their domains or names. [The cahut service](/admin/service/#back-up) says how to back them up.
+The folders of the Cahuts and of the Windows are named by their ids, not by their domains or names. So are the files of `library/`, which a Window shows through a hard link: the disk holds each once, however many Windows show it. [The cahut service](/admin/service/#back-up) says how to back them up.
 
 ## What Cahuts share
 
@@ -77,12 +78,12 @@ The administrators of the server can bound what each Cahut holds, such as when a
 | Team Rooms | Team Rooms. A personal Room comes with its person, and the limit of people already bounds them. |
 | Windows | The Windows out of the trash, in the whole Cahut. |
 | Windows per Room | The Windows out of the trash in one Room, personal Rooms included. |
-| Disk | Every version of every Window, those in the trash included, the data of each Window with its copies, and both versions of each skill, in units of 1000 bytes: 10 GB is 10 billion bytes. A file that an update keeps counts in both versions of its Window. |
+| Disk | Every version of every Window, those in the trash included, the data of each Window with its copies, both versions of each skill, and the files of the libraries, in units of 1000 bytes: 10 GB is 10 billion bytes. A file that an update keeps counts in both versions of its Window. A file of a [library](/concepts/files/) counts once, however many Windows show it, for as long as the library or a version of a Window keeps it, and from the start of its upload. |
 | Data per Window | What the [data](/concepts/data/) of each Window may hold, its copies apart, 100 MiB at most, which is also the bound without this limit. |
 
-In an individual Cahut, three more limits bound each person, the same for everyone: their Rooms beside the personal one, their Windows out of the trash, and the disk that their Windows and their skills keep. No person can then take what the Cahut gives to all, and a refusal speaks of the person's own use. A member of an individual Cahut reads the limits per person and their own use, not what the whole Cahut holds.
+In an individual Cahut, three more limits bound each person, the same for everyone: their Rooms beside the personal one, their Windows out of the trash, and the disk that their Windows, their skills and their files keep. No person can then take what the Cahut gives to all, and a refusal speaks of the person's own use. A member of an individual Cahut reads the limits per person and their own use, not what the whole Cahut holds.
 
-A call that would cross a limit is refused, with a message that says what to do: put Windows in the trash, purge some, or ask for a higher limit. Lowering a limit below what the Cahut holds deletes nothing: the Cahut keeps it all, and refuses what would add to it.
+A call that would cross a limit is refused, with a message that says what to do: put Windows in the trash, purge some, delete files that no Window shows, or ask for a higher limit. Deleting a file that a Window still shows frees nothing. The console says how much of the disk the files take. Lowering a limit below what the Cahut holds deletes nothing: the Cahut keeps it all, and refuses what would add to it.
 
 Every change of the limits goes to the Logbook of the Cahut, and `get_cahut` gives the limits with what the Cahut holds, to people and to AIs.
 

@@ -21,6 +21,8 @@ An access other than Only you and Room only can end on a date. After that date, 
 
 Besides its access, a Window may open to whoever holds one of its [share links](/concepts/sharing/#share-links), without an account or a Key, until the link ends. Changing the access does not end them.
 
+The access of a Window goes for all its files, those that it shows from the [library](/concepts/files/) of a Room included: a photo placed in a public Window is public. In the library itself, a file opens to the people of its Room only, in the console, at [an address that ends](/concepts/files/#who-sees-what).
+
 ## Only you
 
 A Window can open to its author alone: the person it was first published for, whether they published it themself or through their AI. It suits a draft that you keep for yourself in a team Room, until you open it to the Room, and a Window for one reader outside the Cahut, which you [share once](/concepts/sharing/#share-once).

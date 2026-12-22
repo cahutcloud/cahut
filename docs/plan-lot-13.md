@@ -304,7 +304,7 @@ func Check(dir string, size int64) error
 
 **Fichiers.** Créer `internal/library/upload.go` et `upload_test.go`, `internal/web/upload.go` et `upload_test.go`. Modifier `web.go`, `api.go`, `operation.go`.
 
-**Interfaces.** Trois opérations `PeopleOnly` ; la première demande une session, les deux autres sont `Visitors` et `PerFile`, tenues par le secret de l'envoi, et agissent au nom de sa personne (`Identify`).
+**Interfaces.** Trois opérations `PeopleOnly` ; la première demande une session, les deux autres sont `Visitors`, avec `Secret: "the upload"` : le secret de l'envoi en ouvre l'accès, et elles agissent au nom de sa personne (`Identify`).
 
 ```go
 type StartInput struct {
@@ -345,7 +345,7 @@ Les routes, sans session, limitées par adresse (2 000 appels, puis dix par seco
 | `GET /-/upload-part/{upload}` | Rend `{"received": n}`, pour reprendre |
 | `PUT /-/upload-part/{upload}/thumbnail` | La première image d'une vidéo, en JPEG |
 
-`operation.Op` gagne `PerFile bool` : une opération `Visitors` appelée une fois par fichier, limitée avec ces routes et non avec les connexions. Refusée avant d'avoir nommé quelqu'un, elle n'écrit rien au Logbook : sans cela, un secret inventé y ajouterait des centaines de milliers de lignes par jour.
+`operation.Op` gagne `Secret string` : ce que tient un visiteur pour appeler l'opération sans se connecter, comme « the upload link ». Une telle opération, appelée pour chaque fichier, est limitée avec ces routes et non avec les connexions. Refusée avant d'avoir nommé quelqu'un, elle n'écrit rien au Logbook : sans cela, un secret inventé y ajouterait des centaines de milliers de lignes par jour.
 
 - [ ] **Écrire les tests** :
   - `TestUploadInParts` : 20 Mio en trois morceaux, puis `finish_upload` ; le fichier du disque a la même empreinte SHA-256 ;
@@ -594,7 +594,7 @@ func oauth.MayWrite(ctx context.Context, q account.RowQuerier, connection, room 
 
 **Fichiers.** Modifier `internal/library/{files,upload,link}.go`, `internal/web/upload.go` et leurs tests.
 
-**Interfaces.** Deux opérations `PeopleOnly`, `Visitors` et `PerFile`, la première `ReadOnly` : `describe_upload_link` `{link}` → `{client, room, title, ends_at, files_left, bytes_left}` ; `start_link_upload` `{link, name, size, originals}` → `Started`. `list_files` prend `upload_link` et rend `upload: {page, send_to, ends_at}`. Route `PUT /-/upload/{link}/{name}` : le fichier entier, pour `curl -T`.
+**Interfaces.** Deux opérations `PeopleOnly` et `Visitors`, avec `Secret: "the upload link"`, la première `ReadOnly` : `describe_upload_link` `{link}` → `{client, room, title, ends_at, files_left, bytes_left}` ; `start_link_upload` `{link, name, size, originals}` → `Started`. `list_files` prend `upload_link` et rend `upload: {page, send_to, ends_at}`. Route `PUT /-/upload/{link}/{name}` : le fichier entier, pour `curl -T`.
 
 - [ ] **Écrire les tests** :
   - `TestSendWithCurl` : 201 et `equipe-2.jpg received, 1.2 MB. Place it with from_file "marketing/equipe-2.jpg".` ; 411 sans longueur ; un envoi coupé n'occupe plus rien ; un fichier `located` reçoit en plus `It may still say where it was taken.` ;

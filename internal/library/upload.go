@@ -414,15 +414,9 @@ func (s *Service) Receive(ctx context.Context, db *store.DB, upload string, offs
 	// hangs.
 	more, err := goesOn(body)
 	if more {
-		err = larger(received)
+		err = errUploadLarger(AnnouncedSize{Size: received})
 	}
 	return received, err
-}
-
-// larger refuses a file that holds more than the size bytes that its upload
-// announced.
-func larger(size int64) error {
-	return operation.Invalidf("the file is larger than the %d bytes announced: cancel this upload, then start again with its size", size)
 }
 
 // receive writes a part for Receive, as the one writer of the upload, and
@@ -449,7 +443,7 @@ func (s *Service) receive(ctx context.Context, db *store.DB, upload string, offs
 		return received, false, ErrOffset
 	}
 	if received > u.size {
-		return received, false, larger(u.size)
+		return received, false, errUploadLarger(AnnouncedSize{Size: u.size})
 	}
 	received, err = s.fill(f, received, u.size, body, u.link, stillUnderWay(ctx, db, upload))
 	if received > offset {
@@ -616,9 +610,9 @@ func (s *Service) prepareFinish(ctx context.Context, c *operation.Call, in Finis
 	defer f.Close()
 	switch {
 	case received > u.size:
-		return larger(u.size)
+		return errUploadLarger(AnnouncedSize{Size: u.size})
 	case received < u.size:
-		return operation.Invalidf("%d of %d bytes received: send the rest, then finish again", received, u.size)
+		return errUploadIncomplete(UploadStands{Received: received, Size: u.size})
 	}
 	x, gone, err := s.examine(ctx, u, f)
 	if err == nil && !gone { // finish says what became of an upload that went

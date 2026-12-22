@@ -1,6 +1,6 @@
 ---
 title: What Cahut can and cannot do
-description: What a Window holds and does, the sandbox it runs in, its sizes, the limits of a Cahut, the skills that AIs read, and what an AI does alone or once a person approves. To read before you try.
+description: What a Window holds and does, the sandbox it runs in, its sizes, the limits of a Cahut, the files that people send, the skills that AIs read, and what an AI does alone or once a person approves. To read before you try.
 ---
 
 Cahut hosts what your AIs make, as Windows: pages that open by link, on your server. This page says what a Window can hold and do, and what it cannot, so that you know before you ask your AI for it. Each part links to the page that says more.
@@ -15,12 +15,13 @@ Cahut hosts what your AIs make, as Windows: pages that open by link, on your ser
 | Load libraries and fonts, and call APIs, from the origins that the Window declares | Load or call an origin that it did not declare |
 | Send a form to a service that the Window declares, or keep its answers in the data of the Window | Read who a reader of a public Window is |
 | Publish up to 500 files and 32 MiB in a Window | Publish or edit a Window in the console: Windows come from AIs |
+| Send photos, videos and PDFs of up to 500 MB to a Room, for your AI to place in a Window | Have Cahut convert a video, or count on a PDF to show inside a page |
 | Let your AI publish, update, share and put in the trash | Let your AI delete for good, make public or change who does what without your approval |
 | Write skills that every AI of your team can read, whatever AI each person uses | Let an AI write or change a skill: people write them |
 
 ## A Window is HTML and its files
 
-A Window is HTML and its files: styles, scripts, images, fonts, and data files such as JSON or CSV. Cahut keeps them and serves them as they are, each with the media type of its extension. Its kind, `document`, `deck`, `dashboard` or `site`, says what it is; Cahut serves every kind the same way.
+A Window is HTML and its files: styles, scripts, images, fonts, and data files such as JSON or CSV. Its photos, videos and PDFs come from the [library of a Room](#files). Cahut keeps them and serves them as they are, each with the media type of its extension. Its kind, `document`, `deck`, `dashboard` or `site`, says what it is; Cahut serves every kind the same way.
 
 - No code of a Window runs on the server: no PHP, Node.js or Python, no accounts of its own. A page computes what it needs in the browser of its reader. What its readers write, it keeps in the [data of its Window](/concepts/data/), a SQLite database that Cahut runs for it, through the queries that its declaration lists.
 - A site has as many pages as it needs, such as `about/index.html`, linked by relative paths.
@@ -35,6 +36,7 @@ Apps that run on the server are not part of Cahut today: [Where Cahut stands](/s
 Every page of a Window runs in a sandbox, apart from the other Windows of the Cahut, from the console and from the session of its reader. In it:
 
 - Scripts, forms, dialogs, downloads, and links that open in a new tab work.
+- A page links to a PDF, which opens in a new tab. In a frame of the page, it may not show.
 - `localStorage`, `sessionStorage`, IndexedDB and `document.cookie` throw a `SecurityError`. A page keeps its state in memory, which a reload empties, in its address, such as `#slide-3`, or in the [data of its Window](/concepts/data/). A library that stores something must catch the error, or the page stops.
 - A page does not know who reads it: Cahut tells it nothing of its reader, and its scripts cannot read the reader's session.
 - A Window that is not public opens in a frame of Cahut. The address bar does not follow the pages of a multi-page site.
@@ -59,10 +61,14 @@ See [What a Window declares](/concepts/rooms-and-windows/#what-a-window-declares
 | What | At most |
 | --- | --- |
 | Files in a Window | 500 |
-| Size of a Window, its files decoded | 32 MiB |
+| Size of a Window, its files decoded, without those of a library | 32 MiB |
 | Path of a file | 255 bytes |
 | Changes to the text of files in one update | 500, which search 256 MiB in all, the size of a file counted for each of its changes |
 | Contents of files that an AI reads in one call | 4 MiB |
+| A file of a library | 500 MB |
+| Files in the library of a Room | 2,000 |
+| An upload link | 1 hour, 200 files and 2 GB |
+| Previews of photos and videos that an AI asks for in one call | 10 files of one Room, of 640 pixels on their long side, 700 kB in all |
 | Title of a Window or a Room | 200 bytes |
 | Description of a Window or a Room | 300 characters |
 | Tags of a Window | 10, each of 32 characters |
@@ -79,7 +85,7 @@ See [What a Window declares](/concepts/rooms-and-windows/#what-a-window-declares
 | Files of a skill | 100, and 4 MiB in all, 2 MiB each |
 | Skills for every Window | 3 |
 
-An AI publishes a Window in one call, with all its files: text as it is, and binary files, such as images, in base64, which makes them a third larger in the call. An update gives only the files that change, or the words that change in them. The 32 MiB count every file of the version, once decoded. A Cahut also refuses a publication or an update that would leave less than 1 GiB free on the disk of its server, which all its Cahuts share.
+An AI publishes a Window in one call, with all its files: text as it is, and binary files, such as fonts, in base64, which makes them a third larger in the call. Photos, videos and PDFs do not go through the call: the AI names them with `from_file`. An update gives only the files that change, or the words that change in them. The 32 MiB count every file of the version, once decoded, but those of a library. A Cahut also refuses a publication or an update that would leave less than 1 GiB free on the disk of its server, which all its Cahuts share.
 
 ## The limits of a Cahut
 
@@ -88,9 +94,21 @@ A Cahut that you install has no limit until the administrators of its server set
 - its people, its administrators, its team Rooms, its Windows, the Windows of each Room, and its disk;
 - in an individual Cahut, the Rooms, the Windows and the disk of each person too.
 
-A call that would cross a limit is refused, with a message that says what to do. The Windows in the trash still count on the disk, but not among the Windows: deleting them for good frees the space. `get_cahut` gives the limits and what the Cahut holds, to people and to AIs. See [Limits](/concepts/cahuts/#limits).
+A call that would cross a limit is refused, with a message that says what to do. The Windows in the trash still count on the disk, but not among the Windows: deleting them for good frees the space. The files of the libraries count on the disk too, each once. `get_cahut` gives the limits and what the Cahut holds, to people and to AIs. See [Limits](/concepts/cahuts/#limits).
 
 [My Cahut](/start/my-cahut/) is an individual Cahut, without team Rooms, and with limits on the disk and the number of Rooms and Windows.
+
+## Files
+
+Each Room has a library, where its people send photos, videos, PDFs and any other file, and where their AIs find them.
+
+- You send files in the console, on the **Files** tab of a Room, or at the link that an AI gives you, which opens on a phone without an account. An AI with a terminal sends them itself, with `curl`.
+- The browser makes photos smaller, and Cahut erases where a photo or a video was taken, unless you keep the originals. It says when a file may still tell.
+- An AI places a file by its name, with `from_file`. It sees small previews of the photos and videos that it asks for, and these go to the company that runs it.
+- A file opens to the people of its Room only. In a Window, it opens to the readers of that Window, and stays there when the library loses it.
+- Cahut keeps HEIC photos and HEVC videos, which many browsers do not show, and says so. It converts no video.
+
+See [Files](/concepts/files/).
 
 ## Skills
 
@@ -109,6 +127,7 @@ An AI acts through the tools of the Cahut, in the Rooms you granted it, and chan
 
 On its own, an AI does what can be undone:
 
+- list the files of a Room, see photos and videos in small, place them in a Window, and give a link where files are sent;
 - publish a Window, update it, go back to its previous version, change its title, its description, its tags and its name in its address, put it in the trash and restore it;
 - read the data of a Window, change it after a copy, and go back to a copy;
 - open a Window to the whole Cahut or to the holders of its Key, and close it again;
@@ -131,6 +150,7 @@ An AI never does these, even with your approval:
 
 - approve a Knock, its own or another's;
 - sign in, connect another AI, or create a token;
+- rename, replace or delete a file of a library;
 - write, import, roll back or delete a skill: it may draft a `SKILL.md`, which you paste in **Write a skill**;
 - manage the server: its Cahuts and their domains, the kind and limits of a Cahut, its e-mail relay, its updates.
 

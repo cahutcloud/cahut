@@ -158,7 +158,7 @@ Cahut est une plateforme qui s'installe sur un Linux standard, pas un système d
 | Interface IA | MCP en HTTP avec OAuth ; SSH à commande forcée pour les mêmes opérations | Décidé |
 | Applis | Runtimes prédéfinis et mode Dockerfile ; moteur de conteneurs sans privilèges (Podman ou Docker) à choisir | À trancher |
 | Web et TLS | Intégré au binaire, certificats automatiques ; les Windows sous les chemins du domaine de leur Cahut, chacune dans un bac à sable CSP | Décidé |
-| Console web | Sur son propre port HTTPS, utilise la même API que les IA : aucune capacité ne lui est réservée | Décidé |
+| Console web | Sur son propre port HTTPS, utilise la même API que les IA ; quelques actes restent réservés aux personnes, comme supprimer un fichier ou écrire une skill | Décidé |
 | Mises à jour | Automatiques, dernière version vérifiée sur GitHub, retour arrière possible | Décidé |
 | Sauvegardes | Vers S3 ou SFTP externe, facultatives | Décidé |
 | Licence | Permissive (Apache-2.0) ou copyleft réseau (AGPL-3.0, pour qu'un hébergeur ne puisse pas en faire un service fermé) | À trancher |

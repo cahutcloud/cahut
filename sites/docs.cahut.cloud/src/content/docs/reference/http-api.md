@@ -52,7 +52,7 @@ curl -T team.jpg https://cahut.example.com/-/upload/<link>/
 | `PUT /-/upload-part/<upload>/thumbnail` | Gives the first image of a video, a JPEG of 512 KiB at most |
 | `PUT /-/upload/<link>/<name>` | Sends a whole file through an upload link. A file that stops before its end leaves nothing |
 
-The first three answer `{"received": 3145728}`, with `error` and `code` when they fail. A part has the size that suits its sender, 8 MiB as `start_upload` advises, and as long as it takes: the server cuts it once no byte came for 60 seconds, and keeps what arrived. It answers 409 Conflict to a part that starts elsewhere than where the upload stands, or that comes during another one, and 503 Service Unavailable when it stops: go on from `received`. An upload left unfinished is erased after 24 hours.
+The first three answer `{"received": 3145728}`, with `error` and `code` when they fail. A part has the size that suits its sender, 8 MiB as `start_upload` advises, and as long as it takes: the server cuts it once no byte came for 60 seconds, and keeps what arrived. It answers 409 Conflict to a part that starts elsewhere than where the upload stands, or that comes during another one, and 503 Service Unavailable when it stops: go on from `received`. An upload left unfinished is erased after 24 hours, or sooner when another upload of the same person needs its place, once it has been silent for 10 minutes.
 
 ## Errors
 
@@ -173,6 +173,8 @@ A refusal that people meet in the console gives its code too, which never change
 | `too_many_share_links_today` | `made`, `handle`, `limit` | {made} share links were made for {handle} in the last 24 hours, and {limit} is the most: make the rest later |
 | `too_many_sign_ins_at_once` |  | Too many sign-ins at once: try again in a few seconds |
 | `upload_ended` |  | This upload is unknown, or it ended: start it again |
+| `upload_incomplete` | `received`, `size` | {received} of {size} bytes received: send the rest, then finish again |
+| `upload_larger_than_announced` | `size` | The file is larger than the {size} bytes announced: cancel this upload, then start again with its size |
 | `upload_link_ended` |  | This upload link is unknown, or it no longer works: ask for a new one, which list_files gives an AI with upload_link |
 | `upload_link_full` |  | This file goes beyond what an upload link takes, 200 files and 2 GB in all, those on their way included: ask for a new one, which list_files gives an AI with upload_link |
 | `upload_link_no_room` |  | There is no room left for this file where the link sends it: the members of the Room can make some, from the console of the Cahut |

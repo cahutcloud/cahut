@@ -211,6 +211,11 @@ export interface AdminList {
   admins: Admin[];
 }
 
+export interface AnnouncedSize {
+  /** what the upload announced, in bytes */
+  size: number;
+}
+
 export interface Answer {
   knock: Knock;
   /** what the operation returned, when it ran */
@@ -2229,6 +2234,13 @@ export interface UploadLink {
   ends_at: string;
 }
 
+export interface UploadStands {
+  /** what arrived, in bytes */
+  received: number;
+  /** what the upload announced, in bytes */
+  size: number;
+}
+
 export interface Usage {
   /** people who are not disabled, administrators included */
   people: number;
@@ -2950,6 +2962,10 @@ export interface Refusals {
   too_many_sign_ins_at_once: null;
   /** this upload is unknown, or it ended: start it again */
   upload_ended: null;
+  /** {received} of {size} bytes received: send the rest, then finish again */
+  upload_incomplete: UploadStands;
+  /** the file is larger than the {size} bytes announced: cancel this upload, then start again with its size */
+  upload_larger_than_announced: AnnouncedSize;
   /** this upload link is unknown, or it no longer works: ask for a new one, which list_files gives an AI with upload_link */
   upload_link_ended: null;
   /** this file goes beyond what an upload link takes, 200 files and 2 GB in all, those on their way included: ask for a new one, which list_files gives an AI with upload_link */

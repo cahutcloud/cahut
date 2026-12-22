@@ -73,9 +73,9 @@ func apiPage(s sample) page {
 	m.block(fmt.Sprintf("The first three answer %s, with %s and %s when they fail. A part has the size that suits its sender, %s as %s advises, and as long as it takes: "+
 		"the server cuts it once no byte came for %d seconds, and keeps what arrived. "+
 		"It answers %s to a part that starts elsewhere than where the upload stands, or that comes during another one, and %s when it stops: go on from %s. "+
-		"An upload left unfinished is erased after %d hours.",
+		"An upload left unfinished is erased after %d hours, or sooner when another upload of the same person needs its place, once it has been silent for %d minutes.",
 		code(`{"received": 3145728}`), code("error"), code("code"), mebibytes(library.PartSize), code("start_upload"),
-		int(web.UploadPatience.Seconds()), status(http.StatusConflict), status(http.StatusServiceUnavailable), code("received"), int(library.UploadTTL.Hours())))
+		int(web.UploadPatience.Seconds()), status(http.StatusConflict), status(http.StatusServiceUnavailable), code("received"), int(library.UploadTTL.Hours()), int(library.StalledAfter.Minutes())))
 
 	m.block("## Errors")
 	m.block("A failed call answers with a status and a body such as " + code(`{"error": "invalid input: title is empty"}`) +

@@ -19,7 +19,7 @@ A Room is a space for a person or a team. A Window is a living page in a Room: a
 
 An address without its final slash, such as `https://cahut.example.com/marketing/q3-review`, redirects to the one with it, so that the relative links of the page resolve under the Window.
 
-Paths under `/-/` belong to Cahut itself: the permanent addresses of Windows and their cards, the sign-in of readers, the page of a Key, the frames of protected Windows. Who may open what is in [Who can open a Window](/concepts/access/).
+Paths under `/-/` belong to Cahut itself: the permanent addresses of Windows and their cards, the sign-in of readers, the page of a Key, the frames of protected Windows, the files of a library that the console shows and the links where files are sent. Who may open what is in [Who can open a Window](/concepts/access/).
 
 ## The id and the permanent address
 
@@ -55,15 +55,19 @@ A team Room gathers its owners and members. Any person, or their AI, creates one
 
 | Who | What they do in a team Room |
 | --- | --- |
-| Its members | Publish in it, open its Windows, and read in the Logbook what happens in it |
+| Its members | Publish in it, open its Windows, send files to its library, rename, replace and delete them, and read in the Logbook what happens in it |
 | Its owners | The same, and change its title, its description and what its address shows, add and remove people, and make them owners or members |
-| The administrators of the Cahut | Change its title, its description and its people, but open its Windows only if they are in it |
+| The administrators of the Cahut | Change its title, its description and its people, but open its Windows and its files only if they are in it |
 
 A Room keeps at least one owner, and anyone can leave a team Room. Adding or removing a person, and changing their role, [knock first](/concepts/knock-first-and-logbook/#knock-first): when an AI asks, its person approves in the console. A Room's name, and so its address, does not change, but when a person [changes their handle](/admin/console/#name-and-handle): their personal Room, and in an individual Cahut each of their Rooms, takes the new one, and the old addresses stop working.
 
 In an [individual Cahut](/concepts/cahuts/#collaborative-or-individual), each person still creates Rooms of their own, but stays their only member, and the name of each starts with their handle, such as `bob-projects`.
 
-Its owners, and the administrators of the Cahut, delete a team Room for good with `delete_room`, or on its page in the console once its name is typed: its people, its Windows, those in its trash included, and their files go with it, and its name becomes free. The Logbook keeps what happened in it. A personal Room is never deleted. Deleting a Room knocks first when an AI asks.
+Its owners, and the administrators of the Cahut, delete a team Room for good with `delete_room`, or on its page in the console once its name is typed: its people, its Windows, those in its trash included, and its library go with it, and its name becomes free. The Logbook keeps what happened in it. A personal Room is never deleted. Deleting a Room knocks first when an AI asks.
+
+### The library of a Room
+
+Each Room, personal Rooms included, keeps the photos, videos, PDFs and other files that its people send to it, in the console or at a link that an AI gives. AIs place them in Windows by their names, such as `marketing/team.jpg`. The files open to the people of the Room only, and one placed in a Window to the readers of that Window. See [Files](/concepts/files/).
 
 ## The page of a Room
 
@@ -77,6 +81,7 @@ A Window has a kind: `document`, `deck`, `dashboard` or `site`. The kind says wh
 
 A Window is static: HTML, styles, scripts, images, fonts and data files, served as they are, each with the media type of its extension. Readers' browsers check for a newer copy on every visit. A folder opens on its `index.html`; Cahut lists no folder, and a folder without `index.html` answers `404 Not Found`. [What Cahut can and cannot do](/start/can-and-cannot/) sums up what a Window holds and does.
 
+A Window also shows files of a [library](/concepts/files/), such as a photo or a video. Each is then a file of that version of the Window, at its address: replacing or deleting it in the library leaves the Window as it is.
 
 ### Title and description
 

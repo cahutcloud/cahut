@@ -40,6 +40,7 @@ My Cahut is an individual Cahut: its people share the Cahut, not their work, and
 
 - Your Rooms are yours alone. Beside your personal Room, the Rooms you create take your handle and a hyphen, such as `helen-projects`. Nobody else joins them.
 - A Window opens to its Room, to anyone with its [Key](/concepts/access/), or to the public. An AI that makes it public [knocks first](/concepts/knock-first-and-logbook/#knock-first).
+- Each of your Rooms has a [library](/concepts/files/), for the photos, videos and PDFs that you send and that your AI places in your Windows. Its files count in your disk space, each once. Previews of the photos and videos that your AI asks for go to the company that runs it.
 - There are no team Rooms, and the disk space and the number of Rooms and Windows are limited. `get_cahut` gives your limits and your use, so an AI that is refused knows why.
 
 For team Rooms, your own domain and no limits, [install Cahut on your server](/install/server/).
