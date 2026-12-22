@@ -22,6 +22,9 @@ const (
 	// PartSize is how much of a file its sender gives in one request, and
 	// how much arrives between two looks at the free space of the disk.
 	PartSize = 8 << 20
+	// Recheck is how long a part goes on before it asks again whether its
+	// upload is still under way, when fewer bytes than PartSize came.
+	Recheck = time.Minute
 )
 
 // Service runs the operations of the library and knows where its files live.
@@ -31,6 +34,7 @@ type Service struct {
 	console string
 	key     []byte
 	writers writers
+	recheck time.Duration // Recheck; tests make it shorter
 }
 
 // NewService returns a service that keeps the files of the library under
@@ -38,7 +42,7 @@ type Service struct {
 // the Cahut and of its console with their final slash, or none when they are
 // empty. It signs with key those that open something.
 func NewService(dir, base, console string, key []byte) *Service {
-	return &Service{dir: dir, base: base, console: console, key: key}
+	return &Service{dir: dir, base: base, console: console, key: key, recheck: Recheck}
 }
 
 // Register adds the operations of the library to r.

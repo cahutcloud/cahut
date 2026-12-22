@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"sync"
+	"time"
 
 	"cahut.cloud/internal/account"
 	"cahut.cloud/internal/address"
@@ -38,6 +39,10 @@ import (
 
 // maxThumbnail is the size of the first image that comes with a video.
 const maxThumbnail = 512 << 10
+
+// askTimeout is how long the Cahut takes at most to say whether an upload is
+// under way, which its database answers at once.
+const askTimeout = 5 * time.Second
 
 // Errors of a part that the Cahut does not take where it says, and that its
 // sender sends again from where the Cahut stands.
@@ -274,7 +279,13 @@ func (u upload) check(ctx context.Context, tx *sql.Tx) error {
 // underWay returns the upload whose secret is secret, for a part of it: it
 // must not have ended, its person must pass check, and the Cahut must not be
 // suspended. It gives its connection to the database back when it returns.
+//
+// It asks even when ctx is canceled: over HTTP/1.1, the context of a request
+// ends once its client closes its side of the connection, which it may do
+// after the last byte of a part that arrived whole.
 func underWay(ctx context.Context, db *store.DB, secret string) (upload, error) {
+	ctx, done := context.WithTimeout(context.WithoutCancel(ctx), askTimeout)
+	defer done()
 	tx, err := db.Read.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return upload{}, err
@@ -332,7 +343,8 @@ func (s *Service) Received(ctx context.Context, db *store.DB, upload string) (in
 // bytes, and returns how many it holds then, whatever stops the part: what
 // arrived before a cut stays. It returns ErrOffset when the upload stands
 // elsewhere, and ErrBusy during another part. A part whose upload ends, or
-// whose person leaves, stops before PartSize bytes more.
+// whose person leaves, stops before PartSize bytes more, and with the first
+// byte that comes after Recheck.
 func (s *Service) Receive(ctx context.Context, db *store.DB, upload string, offset int64, body io.Reader) (received int64, err error) {
 	received, whole, err := s.receive(ctx, db, upload, offset, body)
 	if err != nil || !whole {
@@ -439,19 +451,20 @@ func (s *Service) ReceiveThumbnail(ctx context.Context, db *store.DB, upload str
 
 // fill writes body in f from the offset at until it holds size bytes, or
 // until body ends, and returns how many bytes f holds then. It asks still
-// whether to go on, every PartSize bytes at most, and at the end whether
-// what it wrote still serves. It keeps no more than its buffer in memory.
+// whether to go on, every PartSize bytes at most and once Recheck has passed,
+// for a slow body may last for days, and at the end whether what it wrote
+// still serves. It keeps no more than its buffer in memory.
 func (s *Service) fill(f *os.File, at, size int64, body io.Reader, still func() error) (int64, error) {
 	buf := make([]byte, 64<<10)
-	asked := at
+	asked, last := at, time.Now()
 	for at < size {
 		n, err := body.Read(buf[:min(int64(len(buf)), size-at)])
 		if n > 0 {
-			if at+int64(n) > asked+PartSize {
+			if at+int64(n) > asked+PartSize || time.Since(last) >= s.recheck {
 				if err := still(); err != nil {
 					return at, err
 				}
-				asked = at
+				asked, last = at, time.Now()
 			}
 			if err := spend(s.dir, int64(n)); err != nil {
 				return at, err

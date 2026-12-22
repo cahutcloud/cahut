@@ -461,6 +461,39 @@ func TestPartStopsWithItsUpload(t *testing.T) {
 	}
 }
 
+// TestSlowPartStopsWithItsUpload ends an upload whose part arrives byte by
+// byte: it stops after a while, however few bytes came, and does not hold
+// for days a file that nothing counts any more.
+func TestSlowPartStopsWithItsUpload(t *testing.T) {
+	f := setup(t)
+	f.s.recheck = 20 * time.Millisecond
+	upload := f.start(t, f.olivier, "", "film.mov", MaxFile)
+	body, phone := io.Pipe()
+	part := make(chan error, 1)
+	go func() {
+		_, err := f.s.Receive(context.Background(), f.db, upload, 0, body)
+		body.Close() // the next byte of the phone fails
+		part <- err
+	}()
+	send := func(d time.Duration) (err error) {
+		for end := time.Now().Add(d); err == nil && time.Now().Before(end); time.Sleep(time.Millisecond) {
+			_, err = phone.Write([]byte("x"))
+		}
+		return err
+	}
+	if err := send(100 * time.Millisecond); err != nil {
+		t.Fatalf("a slow part of an upload under way stopped: %v, %v", err, <-part)
+	}
+	if err := f.cancel(upload); err != nil {
+		t.Fatal(err)
+	}
+	if err := send(10 * time.Second); err == nil {
+		t.Error("a part goes on 10 seconds after its upload was canceled")
+	}
+	phone.Close()
+	refused(t, <-part, "upload_ended")
+}
+
 // TestFinishRefusesALargerFile checks a file that holds more than its upload
 // announced, which no part writes.
 func TestFinishRefusesALargerFile(t *testing.T) {

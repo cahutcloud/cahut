@@ -1,6 +1,7 @@
 package web
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -175,6 +176,46 @@ func TestThumbnailOverHTTP(t *testing.T) {
 	}
 	if r := send("jpeg"); r.status != http.StatusOK || r.body["received"] != 0.0 {
 		t.Errorf("a thumbnail = %d %s, want where the upload stands", r.status, r.raw)
+	}
+}
+
+// TestSenderClosesItsSide sends files whose client closes its side of the
+// connection after the last byte, and reads the answer: over HTTP/1.1, the
+// server then holds the request for canceled, though it arrived whole.
+func TestSenderClosesItsSide(t *testing.T) {
+	f := setup(t)
+	camille := activate(t, f, f.ts, "camille", false)
+	send := func(path, body string) apiResponse {
+		conn, err := (&net.Dialer{}).DialContext(context.Background(), "tcp", f.ts.Listener.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		fmt.Fprintf(conn, "PUT %s HTTP/1.1\r\nHost: localhost\r\nContent-Length: %d\r\n\r\n%s", path, len(body), body)
+		if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		r := apiResponse{status: resp.StatusCode, raw: string(raw)}
+		_ = json.Unmarshal(raw, &r.body)
+		return r
+	}
+	// The server sees the end of the client a moment sooner or later: one
+	// file would not always tell.
+	photo := aPhoto(50_000)
+	for range 20 {
+		upload := startUpload(t, f, camille, "clip.mov", len(photo))
+		if r := send("/-/upload-part/"+upload+"/thumbnail", "jpeg"); r.status != http.StatusOK || r.body["received"] != 0.0 {
+			t.Fatalf("a thumbnail = %d %s, want 200", r.status, r.raw)
+		}
+		if r := send("/-/upload-part/"+upload+"?offset=0", photo); r.status != http.StatusOK || r.body["received"] != 50000.0 {
+			t.Fatalf("a part = %d %s, want 200 and 50000", r.status, r.raw)
+		}
 	}
 }
 
