@@ -1,8 +1,11 @@
 package cahut
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"os"
 	"path/filepath"
 	"slices"
@@ -250,6 +253,46 @@ func TestDiskCountsUploads(t *testing.T) {
 	l.ok(err, "finish_upload of a replacement")
 	if u := l.about(olivier).Usage; u.Disk != 200*mb {
 		t.Errorf("after a replacement by 100 MB, the Cahut keeps %+v", u)
+	}
+}
+
+// TestDiskCountsWhatIsKept ends the upload of a photo that weighs less once
+// it is clean: the limits count what the Cahut keeps of it.
+func TestDiskCountsWhatIsKept(t *testing.T) {
+	l := openLibraries(t)
+	olivier := l.person("olivier", true)
+	var photo bytes.Buffer
+	if err := jpeg.Encode(&photo, image.NewGray(image.Rect(0, 0, 800, 600)), nil); err != nil {
+		t.Fatal(err)
+	}
+	drawn := int64(photo.Len())
+	photo.Write(make([]byte, 2*mb)) // the video that a phone hides after it
+	size := int64(photo.Len())
+
+	l.set(settings.Limits{Disk: n(size)})
+	upload := l.mustStart(olivier, "", "photo.jpg", size)
+	if u := l.about(olivier).Usage; u.Files != size {
+		t.Errorf("on its way, the photo counts for %d bytes, want the %d announced", u.Files, size)
+	}
+	l.set(settings.Limits{Disk: n(drawn - 1)})
+	if err := os.WriteFile(l.where(upload), photo.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := l.finish(upload)
+	l.refused(err, "past its limit of "+settings.Bytes(drawn-1))
+	if u := l.about(olivier).Usage; u.Files != size {
+		t.Errorf("once refused, the photo counts for %d bytes, want the %d announced", u.Files, size)
+	}
+
+	// The limit has no place for what was sent, and has one for what is left.
+	l.set(settings.Limits{Disk: n(drawn)})
+	added, err := l.finish(upload)
+	l.ok(err, "finish_upload")
+	if u := l.about(olivier).Usage; added.Size != drawn || u.Files != drawn || u.Disk != drawn {
+		t.Errorf("the photo of %d bytes = %+v, and the Cahut keeps %+v", drawn, added.File, u)
+	}
+	if got := l.list(olivier, ""); got.Size != drawn {
+		t.Errorf("the library weighs %d bytes, want %d", got.Size, drawn)
 	}
 }
 

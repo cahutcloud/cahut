@@ -3,6 +3,7 @@ package library
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"image"
@@ -14,6 +15,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"strings"
 	"time"
 
 	"golang.org/x/image/draw"
@@ -47,21 +49,37 @@ const (
 	warningHEVC = "hevc"
 )
 
+// decodeWait is how long an image waits for its turn: when many of them come
+// at once, those that would wait longer have no thumbnail. A test shortens
+// it.
+var decodeWait = time.Minute
+
 // media is what Cahut reads in a photo or a video.
 type media struct {
+	Type          string // its media type
 	Width, Height int    // as it is shown, once turned
 	Thumbnail     []byte // a JPEG
 	Warning       string
 	Located       bool // it may still say where it was taken
 }
 
+// video reports whether it is a video.
+func (m media) video() bool {
+	return strings.HasPrefix(m.Type, "video/")
+}
+
 // examine does what the end of an upload asks of a file that has arrived.
 // It erases where a photo or a video was taken, unless its person keeps the
 // originals, and returns what Cahut says of the file, with the size of what
 // is left: the caller cuts the rest once its call has succeeded, as
-// StripLocation says, and may ask again until then. first is the first
-// image of a video, as the browser that sends it drew it, or nothing.
-func examine(ctx context.Context, f *os.File, size int64, originals bool, first []byte) (media, int64, error) {
+// StripLocation says, and may ask again until then. named is the media type
+// that the name of the file says, for what its bytes do not. first is the
+// first image of a video, as the browser that sends it drew it, or nil.
+//
+// Its caller is the one writer of the upload. When ctx is done, it returns
+// its error, and not a photo without a thumbnail: whoever sent the file may
+// ask again.
+func examine(ctx context.Context, f *os.File, size int64, originals bool, named string, first *io.SectionReader) (media, int64, error) {
 	left := size
 	if !originals {
 		var err error
@@ -70,13 +88,17 @@ func examine(ctx context.Context, f *os.File, size int64, originals bool, first 
 		}
 	}
 	m := read(ctx, f, left)
+	m.Type = cmp.Or(m.Type, named)
 	if originals {
 		// Cahut did not clean it, whatever it holds.
 		t, _, err := look(f, size)
 		m.Located = err != nil || t != traceNothing
 	}
-	if m.Thumbnail == nil {
+	if m.video() && first != nil {
 		m.Thumbnail = firstImage(ctx, first)
+	}
+	if err := ctx.Err(); err != nil {
+		return media{}, size, err
 	}
 	return m, left, nil
 }
@@ -89,13 +111,19 @@ func read(ctx context.Context, f *os.File, size int64) media {
 	m.Located = err != nil || t == traceFound || t == traceUnknown
 
 	src := newSource(f, size, bufferSize)
-	switch k, _ := kindOf(src); k {
+	k, _ := kindOf(src)
+	m.Type = imageTypes[k]
+	switch k {
 	case kindJPEG, kindPNG, kindWebP, kindGIF:
 		m.Width, m.Height, m.Thumbnail = thumbnail(ctx, f, size)
 	case kindHEIC:
 		m.Warning = warningHEIC
 	case kindMovie:
-		if v, _ := readMovie(src); v.hevc() {
+		v, _ := readMovie(src)
+		if v.has("vide") { // and not a sound alone, which its name tells better
+			m.Type = movieType(src)
+		}
+		if v.hevc() {
 			m.Warning = warningHEVC
 		}
 	}
@@ -106,11 +134,11 @@ func read(ctx context.Context, f *os.File, size int64) media {
 // the browser of whoever sends it drew. It is decoded and written again:
 // Cahut serves no image that it did not make. It returns nothing when it
 // cannot read it.
-func firstImage(ctx context.Context, first []byte) []byte {
-	if len(first) > maxThumbnail {
+func firstImage(ctx context.Context, first *io.SectionReader) []byte {
+	if first.Size() > maxThumbnail {
 		return nil
 	}
-	_, _, thumb := thumbnail(ctx, bytes.NewReader(first), int64(len(first)))
+	_, _, thumb := thumbnail(ctx, first, first.Size())
 	return thumb
 }
 
@@ -149,8 +177,12 @@ func thumbnail(ctx context.Context, r io.ReaderAt, size int64) (width, height in
 		return width, height, nil
 	}
 
+	late := time.NewTimer(decodeWait)
+	defer late.Stop()
 	select {
 	case decoding <- struct{}{}:
+	case <-late.C:
+		return width, height, nil
 	case <-ctx.Done():
 		return width, height, nil
 	}

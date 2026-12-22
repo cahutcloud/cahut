@@ -236,6 +236,9 @@ type upload struct {
 	content  int64  // zero once it ended
 	uid      string // of its content
 	size     int64  // of its content, as announced
+	named    string // the media type that its name says
+	// originals is true when the file stays as it was sent.
+	originals bool
 }
 
 // ended reports whether the upload became a file.
@@ -248,10 +251,11 @@ func find(ctx context.Context, q account.RowQuerier, secret string) (upload, err
 	u := upload{hash: credential.Hash(secret)}
 	err := q.QueryRowContext(ctx, `
 		SELECT u.room_id, r.name, u.user_id, p.handle, coalesce(o.name, u.name), coalesce(u.replaces, 0),
-			coalesce(u.file_id, 0), coalesce(u.content_id, 0), coalesce(c.uid, ''), coalesce(c.size, 0)
+			coalesce(u.file_id, 0), coalesce(u.content_id, 0), coalesce(c.uid, ''), coalesce(c.size, 0),
+			coalesce(c.type, ''), u.originals
 		FROM library_uploads u JOIN rooms r ON r.id = u.room_id JOIN users p ON p.id = u.user_id
 		LEFT JOIN library_files o ON o.id = u.replaces LEFT JOIN library_contents c ON c.id = u.content_id
-		WHERE u.hash = ?`, u.hash).Scan(&u.room, &u.roomName, &u.user, &u.handle, &u.name, &u.replaces, &u.file, &u.content, &u.uid, &u.size)
+		WHERE u.hash = ?`, u.hash).Scan(&u.room, &u.roomName, &u.user, &u.handle, &u.name, &u.replaces, &u.file, &u.content, &u.uid, &u.size, &u.named, &u.originals)
 	if errors.Is(err, sql.ErrNoRows) {
 		return upload{}, errUploadEnded
 	}
@@ -532,13 +536,14 @@ func spend(dir string, n int64) error {
 	return nil
 }
 
-// prepareFinish checks that the bytes of the upload are all there, and syncs
-// them to the disk, with the name of their file: a part that a crash cut may
-// not have been synced. A power cut may still take back the commit that puts
-// the file in the library, as any of the last ones: the upload is then under
-// way again, whole, until its sender ends it or Forget erases it. All this
-// comes before the transaction, which holds the one write connection of the
-// Cahut.
+// prepareFinish checks that the bytes of the upload are all there, cleans
+// their file, draws its thumbnail, and syncs both to the disk, with their
+// names: a part that a crash cut may not have been synced. A power cut may
+// still take back the commit that puts the file in the library, as any of
+// the last ones: the upload is then under way again, until its sender ends
+// it or Forget erases it. If the file was cut by then, its sender sends again
+// what was cut, which goes as it went. All this comes before the transaction,
+// which holds the one write connection of the Cahut.
 //
 // It gives the upload back before the transaction: a registry that cannot
 // open one calls nothing more. Nothing changes in between, for an upload
@@ -571,7 +576,11 @@ func (s *Service) prepareFinish(ctx context.Context, c *operation.Call, in Finis
 	case received < u.size:
 		return operation.Invalidf("%d of %d bytes received: send the rest, then finish again", received, u.size)
 	}
-	return errors.Join(f.Sync(), syncDir(s.dir))
+	x, gone, err := s.examine(ctx, u, f)
+	if err == nil && !gone { // finish says what became of an upload that went
+		c.Keep(x)
+	}
+	return err
 }
 
 // prepare identifies the upload whose secret the call gives, before its
@@ -613,6 +622,11 @@ func (s *Service) finish(ctx context.Context, c *operation.Call, in FinishInput)
 		return Added{File: f}, err
 	}
 
+	x, ok := c.Kept().(examined)
+	if !ok {
+		return Added{}, errUploadEnded // its file left the disk under prepareFinish
+	}
+
 	id, former, err := enter(ctx, c, u)
 	if err != nil {
 		return Added{}, err
@@ -620,13 +634,20 @@ func (s *Service) finish(ctx context.Context, c *operation.Call, in FinishInput)
 	if _, err := c.Tx.ExecContext(ctx, "UPDATE library_uploads SET content_id = NULL, file_id = ? WHERE hash = ?", id, u.hash); err != nil {
 		return Added{}, err
 	}
+	width, height, duration := int64(x.Width), int64(x.Height), int64(0)
+	if x.video() {
+		// The Cahut does not read them itself.
+		width, height = within(float64(in.Width), maxSide), within(float64(in.Height), maxSide)
+		duration = within(in.Duration*1000, maxDuration)
+	}
 	_, err = c.Tx.ExecContext(ctx, `
-		UPDATE library_contents SET width = nullif(?, 0), height = nullif(?, 0), duration_ms = nullif(?, 0)
-		WHERE id = ? AND type LIKE 'video/%'`,
-		within(float64(in.Width), maxSide), within(float64(in.Height), maxSide), within(in.Duration*1000, maxDuration), u.content)
+		UPDATE library_contents SET size = ?, type = ?, width = nullif(?, 0), height = nullif(?, 0), duration_ms = nullif(?, 0),
+			thumbnail = ?, warning = ?, located = ? WHERE id = ?`,
+		x.size, x.Type, width, height, duration, x.thumbnail, x.Warning, x.Located, u.content)
 	if err != nil {
 		return Added{}, err
 	}
+	c.AfterCommit(func() { s.cut(u, x.size) })
 	f, err := describe(ctx, c.Tx, id)
 	if err != nil {
 		return Added{}, err

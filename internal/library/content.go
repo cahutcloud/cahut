@@ -36,6 +36,8 @@ const (
 	// sends it drew it: the end of the upload makes the thumbnail from it,
 	// and nothing serves it.
 	firstSuffix = ".first"
+	// newSuffix is for a thumbnail that is being written.
+	newSuffix = ".new"
 )
 
 // path returns where the file of the content uid lives.
@@ -43,10 +45,10 @@ func (s *Service) path(uid string) string {
 	return filepath.Join(s.dir, uid)
 }
 
-// remove deletes the file of the content uid, and what lies next to it.
+// remove deletes the file of the content uid, then what lies next to it.
 // What it cannot delete serves nothing, and Forget tries again.
 func (s *Service) remove(uid string) {
-	for _, suffix := range []string{"", thumbSuffix, firstSuffix} {
+	for _, suffix := range []string{"", thumbSuffix, newSuffix, firstSuffix} {
 		_ = os.Remove(s.path(uid) + suffix)
 	}
 }
@@ -97,8 +99,9 @@ func texts(rows *sql.Rows, err error) ([]string, error) {
 
 // Forget erases, as of now, the uploads that began more than UploadTTL ago,
 // with what the unfinished ones sent, the contents that nothing keeps, and
-// the files as old that a crash left on the disk without a row. It returns
-// how many contents it erased. The server runs it every hour.
+// the files as old that a crash left on the disk without a row, or longer
+// than their row says. It returns how many contents it erased. The server
+// runs it every hour.
 func (s *Service) Forget(ctx context.Context, db *store.DB, now time.Time) (int, error) {
 	before := now.Add(-UploadTTL)
 	uids, err := forgetUploads(ctx, db, before)
@@ -108,14 +111,8 @@ func (s *Service) Forget(ctx context.Context, db *store.DB, now time.Time) (int,
 	for _, uid := range uids {
 		s.remove(uid)
 	}
-	orphans, err := s.orphans(ctx, db, before)
-	if err != nil {
-		return len(uids), err
-	}
-	for uid := range orphans {
-		s.remove(uid)
-	}
-	return len(uids) + len(orphans), nil
+	orphans, err := s.sweep(ctx, db, before)
+	return len(uids) + orphans, err
 }
 
 // forgetUploads deletes the uploads that began before before, then the
@@ -136,29 +133,32 @@ func forgetUploads(ctx context.Context, db *store.DB, before time.Time) ([]strin
 	return uids, tx.Commit()
 }
 
-// orphans returns the uids of the files of the library that no row names,
-// last changed before before. The age matters: an upload that begins makes
-// its file before its row shows.
-func (s *Service) orphans(ctx context.Context, db *store.DB, before time.Time) (map[string]bool, error) {
+// sweep goes over the files of the library that were last changed before
+// before. It erases those that no row names, and returns how many contents
+// they were. Of the contents that no upload holds any more, it takes what a
+// server that stopped at the end of their upload left: the bytes after the
+// size that their row says, and what lies next to them but their thumbnail.
+// See finish.go.
+//
+// The age matters: an upload that begins makes its file before its row
+// shows, and one whose end is under way began less than UploadTTL ago.
+func (s *Service) sweep(ctx context.Context, db *store.DB, before time.Time) (int, error) {
 	entries, err := os.ReadDir(s.dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil // no file ever came
+		return 0, nil // no file ever came
 	}
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
-	uids, err := texts(db.Read.QueryContext(ctx, "SELECT uid FROM library_contents"))
+	kept, err := sizes(ctx, db)
 	if err != nil {
-		return nil, err
-	}
-	known := make(map[string]bool, len(uids))
-	for _, uid := range uids {
-		known[uid] = true
+		return 0, err
 	}
 	orphans := map[string]bool{}
 	for _, e := range entries {
-		uid := strings.TrimSuffix(strings.TrimSuffix(e.Name(), thumbSuffix), firstSuffix)
-		if known[uid] || !address.ValidID(uid) {
+		uid, _, _ := strings.Cut(e.Name(), ".")
+		size, known := kept[uid]
+		if known && size == underWaySize || !address.ValidID(uid) {
 			continue
 		}
 		info, err := e.Info()
@@ -166,11 +166,48 @@ func (s *Service) orphans(ctx context.Context, db *store.DB, before time.Time) (
 			continue // a call has just deleted it
 		}
 		if err != nil {
-			return nil, err
+			return len(orphans), err
 		}
-		if info.ModTime().Before(before) {
+		if !info.ModTime().Before(before) {
+			continue
+		}
+		// What fails here serves nothing either, and the next sweep tries it
+		// again.
+		switch strings.TrimPrefix(e.Name(), uid) {
+		case "":
+			if known && info.Size() > size {
+				_ = os.Truncate(s.path(uid), size)
+			}
+		case firstSuffix, newSuffix:
+			_ = os.Remove(s.path(e.Name()))
+		}
+		if !known {
+			s.remove(uid)
 			orphans[uid] = true
 		}
 	}
-	return orphans, nil
+	return len(orphans), nil
+}
+
+// underWaySize stands for the size of a content whose upload is under way.
+const underWaySize = -1
+
+// sizes returns the size of each content of the library, by its uid.
+func sizes(ctx context.Context, db *store.DB) (map[string]int64, error) {
+	rows, err := db.Read.QueryContext(ctx, `
+		SELECT c.uid, iif(EXISTS (SELECT 1 FROM library_uploads WHERE content_id = c.id), ?, c.size) FROM library_contents c`, underWaySize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var uid string
+		var size int64
+		if err := rows.Scan(&uid, &size); err != nil {
+			return nil, err
+		}
+		out[uid] = size
+	}
+	return out, rows.Err()
 }

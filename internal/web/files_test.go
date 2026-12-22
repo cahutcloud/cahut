@@ -1,8 +1,11 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"io"
 	"net/http"
 	"os"
@@ -176,6 +179,53 @@ func TestFileOpensInTheConsole(t *testing.T) {
 	}
 	if resp, _ := fetch(t, f, http.MethodPost, open, nil); resp.StatusCode < 400 {
 		t.Errorf("POST = %d", resp.StatusCode)
+	}
+}
+
+// TestPhotoFromItsFirstByteToItsThumbnail sends a photo as the console does,
+// in two parts, and reads what the console shows of it.
+func TestPhotoFromItsFirstByteToItsThumbnail(t *testing.T) {
+	f := setup(t)
+	camille := activate(t, f, f.ts, "camille", false)
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewGray(image.Rect(0, 0, 1600, 1200)), nil); err != nil {
+		t.Fatal(err)
+	}
+	// A phone writes where it was before the image, and hides a video after
+	// it.
+	const (
+		place = `<x:xmpmeta exif:GPSLatitude="12,20.736N"/>`
+		block = "http://ns.adobe.com/xap/1.0/\x00" + place
+	)
+	drawn := b.String()
+	photo := drawn[:2] + string([]byte{0xff, 0xe1, 0, byte(len(block) + 2)}) + block + drawn[2:] + strings.Repeat(place, 5000)
+	upload := startUpload(t, f, camille, "plage.png", len(photo))
+	half := len(photo) / 2
+	for i, part := range []string{photo[:half], photo[half:]} {
+		if r := sendPart(t, f, upload, i*half, part); r.status != http.StatusOK {
+			t.Fatalf("part %d = %d %s", i+1, r.status, r.raw)
+		}
+	}
+	r := finishUpload(t, f, upload)
+	if r.status != http.StatusOK || r.body["type"] != "image/jpeg" || r.body["width"] != 1600.0 || r.body["height"] != 1200.0 || r.body["located"] != nil {
+		t.Fatalf("finish_upload = %d %s", r.status, r.raw)
+	}
+
+	open, thumbnail := preview(t, f, camille, r.body["file"].(string))
+	resp, kept := fetch(t, f, http.MethodGet, open, nil)
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/jpeg" || float64(len(kept)) != r.body["size"] {
+		t.Errorf("GET %s = %d, %d bytes of a %s, want the %v of the library", open, resp.StatusCode, len(kept), resp.Header.Get("Content-Type"), r.body["size"])
+	}
+	if strings.Contains(kept, "GPS") || len(kept) != len(photo)-5000*len(place) {
+		t.Errorf("the photo of %d bytes is served with %d, and tells where it was taken: %t", len(photo), len(kept), strings.Contains(kept, "GPS"))
+	}
+	resp, small := fetch(t, f, http.MethodGet, thumbnail, nil)
+	config, err := jpeg.DecodeConfig(strings.NewReader(small))
+	if resp.StatusCode != http.StatusOK || err != nil || config.Width != 640 || config.Height != 480 {
+		t.Errorf("GET %s = %d, a thumbnail of %d × %d, %v", thumbnail, resp.StatusCode, config.Width, config.Height, err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(f.open(t, "localhost").Library.Dir(), "*")); len(files) != 2 {
+		t.Errorf("on the disk: %q, want the photo and its thumbnail", files)
 	}
 }
 

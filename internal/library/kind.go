@@ -3,6 +3,7 @@ package library
 import (
 	"bytes"
 	"slices"
+	"strings"
 )
 
 // kind is what a file is by its first bytes, whatever its name says.
@@ -57,6 +58,32 @@ var (
 	// Those of a sound, whose cover may be a track of pictures.
 	soundBrands = []string{"M4A ", "M4B ", "M4P ", "F4A ", "F4B "}
 )
+
+// imageTypes holds the media types of the kinds of photos.
+var imageTypes = map[kind]string{
+	kindGIF:  "image/gif",
+	kindJPEG: "image/jpeg",
+	kindPNG:  "image/png",
+	kindWebP: "image/webp",
+	kindHEIC: "image/heic",
+}
+
+// movieType returns the media type of the video of src, by its first brand.
+func movieType(src *source) string {
+	b, err := src.bytes(0, min(src.size, 12))
+	if err != nil || len(b) < 12 || string(b[4:8]) != "ftyp" {
+		return "video/quicktime" // an old one, which has no brand
+	}
+	switch brand := string(b[8:12]); {
+	case brand == "qt  ":
+		return "video/quicktime"
+	case strings.HasPrefix(brand, "3gp"):
+		return "video/3gpp"
+	case strings.HasPrefix(brand, "3g2"):
+		return "video/3gpp2"
+	}
+	return "video/mp4"
+}
 
 // kindOf returns what the file of src is.
 func kindOf(src *source) (kind, error) {

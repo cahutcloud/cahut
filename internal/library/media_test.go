@@ -5,11 +5,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"errors"
 	"hash/crc32"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/jpeg"
+	"io"
 	"runtime"
 	"slices"
 	"strings"
@@ -29,6 +31,10 @@ func thumbOf(t *testing.T, b []byte) (media, image.Image) {
 		t.Fatalf("the thumbnail is not a JPEG: %v", err)
 	}
 	return m, img
+}
+
+func section(b []byte) *io.SectionReader {
+	return io.NewSectionReader(bytes.NewReader(b), 0, int64(len(b)))
 }
 
 func near(c color.Color, r, g, b uint32) bool {
@@ -207,11 +213,16 @@ func TestThumbnailStops(t *testing.T) {
 	if m := read(ctx, onDisk(t, b), int64(len(b))); m.Thumbnail != nil {
 		t.Error("a thumbnail is made for nobody")
 	}
+	for name, b := range map[string][]byte{"a photo": b, "a text": []byte("a text")} {
+		if _, left, err := examine(ctx, onDisk(t, b), int64(len(b)), false, "", nil); !errors.Is(err, context.Canceled) || left != int64(len(b)) {
+			t.Errorf("examine, for nobody, of %s = %d bytes, %v", name, left, err)
+		}
+	}
 
 	// Another image is being decoded: this one waits for its turn.
 	decoding <- struct{}{}
 	made := make(chan []byte)
-	go func() { made <- firstImage(t.Context(), b) }()
+	go func() { made <- firstImage(t.Context(), section(b)) }()
 	select {
 	case <-made:
 		t.Error("two images are decoded at a time")
@@ -221,11 +232,22 @@ func TestThumbnailStops(t *testing.T) {
 	if thumb := <-made; thumb == nil {
 		t.Error("the image that waited has no thumbnail")
 	}
+
+	// It does not wait for ever: its file comes in without a thumbnail.
+	wait := decodeWait
+	t.Cleanup(func() { decodeWait = wait })
+	decodeWait = 10 * time.Millisecond
+	decoding <- struct{}{}
+	defer func() { <-decoding }()
+	m, _, err := examine(t.Context(), onDisk(t, b), int64(len(b)), false, "", nil)
+	if err != nil || m.Thumbnail != nil || m.Width != 48 || m.Height != 32 {
+		t.Errorf("a photo that waited for too long: %d × %d, a thumbnail of %d bytes, %v", m.Width, m.Height, len(m.Thumbnail), err)
+	}
 }
 
 func TestFirstImage(t *testing.T) {
 	first := withSegments(jpegOf(sketch(1280, 720)), segment(0xfe, place))
-	thumb := firstImage(t.Context(), first)
+	thumb := firstImage(t.Context(), section(first))
 	config, err := jpeg.DecodeConfig(bytes.NewReader(thumb))
 	if err != nil || config.Width != 640 || config.Height != 360 {
 		t.Fatalf("the thumbnail has %d × %d, and %v, want 640 × 360", config.Width, config.Height, err)
@@ -237,7 +259,7 @@ func TestFirstImage(t *testing.T) {
 		"nothing": nil, "a text": []byte("no image"), "half an image": first[:len(first)/2],
 		"more than 512 KiB": append(slices.Clone(first), make([]byte, maxThumbnail)...),
 	} {
-		if thumb := firstImage(t.Context(), b); thumb != nil {
+		if thumb := firstImage(t.Context(), section(b)); thumb != nil {
 			t.Errorf("%s gives a thumbnail", name)
 		}
 	}
@@ -282,7 +304,7 @@ func TestOriginalsKeepLocation(t *testing.T) {
 		"a text":             {[]byte(place), false},
 	} {
 		f := onDisk(t, tc.b)
-		m, left, err := examine(t.Context(), f, int64(len(tc.b)), true, first)
+		m, left, err := examine(t.Context(), f, int64(len(tc.b)), true, "", section(first))
 		if err != nil || left != int64(len(tc.b)) || sha256.Sum256(held(t, f)) != sha256.Sum256(tc.b) {
 			t.Errorf("%s: the original is not kept as it was sent: %d bytes, %v", name, left, err)
 		}
@@ -291,15 +313,15 @@ func TestOriginalsKeepLocation(t *testing.T) {
 		}
 
 		// Without the originals, the same file is cleaned.
-		m, left, err = examine(t.Context(), f, int64(len(tc.b)), false, first)
+		m, left, err = examine(t.Context(), f, int64(len(tc.b)), false, "", section(first))
 		if err != nil || m.Located || tc.located && tells(held(t, f)) {
 			t.Errorf("%s: cleaned, it gives %v, Located is %t", name, err, m.Located)
 		}
 		if name == "a photo" && left != int64(len(tc.b)-len(place)) {
 			t.Errorf("%s: %d bytes are left, want what follows the image cut", name, left)
 		}
-		if m.Thumbnail == nil {
-			t.Errorf("%s: it has no thumbnail, not even its first image", name)
+		if want := name != "a text"; (m.Thumbnail != nil) != want {
+			t.Errorf("%s: it has a thumbnail: %t, want %t", name, !want, want)
 		}
 	}
 }

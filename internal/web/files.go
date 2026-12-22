@@ -53,5 +53,5 @@ func (s *Server) serveFile(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", f.Type)
 	// The name that the file gets when it is saved.
 	h.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": f.Name}))
-	http.ServeContent(w, r, "", time.Time{}, f.File)
+	http.ServeContent(w, r, "", time.Time{}, f)
 }

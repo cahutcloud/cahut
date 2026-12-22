@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -88,15 +89,20 @@ func VerifyAddress(key []byte, s, name string, now time.Time) (Address, bool) {
 	return a, now.Unix() < a.Expires
 }
 
-// Opened is a file that an address opens.
+// Opened is a file that an address opens. The caller closes it.
 type Opened struct {
-	*os.File        // the caller closes it
-	Name     string // of the file of the library, today
-	Type     string // of what is served
+	io.ReadSeeker        // of what is served
+	Name          string // of the file of the library, today
+	Type          string // of what is served
 	// Tag tells what is served from anything else that a Cahut serves, and
 	// says nothing of where it lies.
 	Tag string
+
+	file *os.File
 }
+
+// Close closes the file.
+func (o *Opened) Close() error { return o.file.Close() }
 
 // errAddressEnded refuses every address that opens nothing, whatever the
 // reason: the one who holds it learns nothing more.
@@ -121,10 +127,11 @@ func (s *Service) Open(ctx context.Context, db *store.DB, signed, name string, n
 	}
 	var out Opened
 	var uid string
+	var size int64
 	err = db.Read.QueryRowContext(ctx, `
-		SELECT f.name, c.type, c.uid FROM library_files f JOIN library_contents c ON c.id = f.content_id
+		SELECT f.name, c.type, c.uid, c.size FROM library_files f JOIN library_contents c ON c.id = f.content_id
 		JOIN room_members m ON m.room_id = f.room_id
-		WHERE c.id = ? AND m.user_id = ?`, a.Content, o.UserID).Scan(&out.Name, &out.Type, &uid)
+		WHERE c.id = ? AND m.user_id = ?`, a.Content, o.UserID).Scan(&out.Name, &out.Type, &uid, &size)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errAddressEnded
 	}
@@ -135,13 +142,25 @@ func (s *Service) Open(ctx context.Context, db *store.DB, signed, name string, n
 	if a.Thumbnail {
 		at, out.Type = at+thumbSuffix, thumbType
 	}
-	out.File, err = os.Open(at)
+	out.file, err = os.Open(at)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, errAddressEnded // lost in a power cut: see content.go
 	}
 	if err != nil {
 		return nil, err
 	}
+	info, err := out.file.Stat()
+	if err != nil {
+		out.Close()
+		return nil, err
+	}
+	// The file may be longer than what the library keeps of it, for a while:
+	// see finish.go.
+	served := info.Size()
+	if !a.Thumbnail {
+		served = min(served, size)
+	}
+	out.ReadSeeker = io.NewSectionReader(out.file, 0, served)
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\n%t\n%s", uid, a.Thumbnail, out.Type))
 	out.Tag = hex.EncodeToString(sum[:16])
 	return &out, nil
