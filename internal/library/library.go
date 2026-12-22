@@ -33,13 +33,14 @@ const (
 
 // Service runs the operations of the library and knows where its files live.
 type Service struct {
-	dir     string
-	base    string
-	console string
-	key     []byte
-	writers writers
-	recheck time.Duration // Recheck; tests make it shorter
-	shown   func(ctx context.Context, c *operation.Call, files []int64) (map[int64][]string, error)
+	dir      string
+	base     string
+	console  string
+	key      []byte
+	writers  writers
+	recheck  time.Duration // Recheck; tests make it shorter
+	shown    func(ctx context.Context, c *operation.Call, files []int64) (map[int64][]string, error)
+	outdated func(ctx context.Context, c *operation.Call, file int64) ([]string, error)
 }
 
 // NewService returns a service that keeps the files of the library under
@@ -56,6 +57,13 @@ func NewService(dir, base, console string, key []byte) *Service {
 // Windows, which imports this one, has it.
 func (s *Service) SetShown(shown func(ctx context.Context, c *operation.Call, files []int64) (map[int64][]string, error)) {
 	s.shown = shown
+}
+
+// SetOutdated gives the function that says which Windows a replacement leaves
+// behind: those whose current version shows what the file given by id held
+// before, as room/name, among those that the person c acts for may update.
+func (s *Service) SetOutdated(outdated func(ctx context.Context, c *operation.Call, file int64) ([]string, error)) {
+	s.outdated = outdated
 }
 
 // windowsOf returns the Windows that show each of the files given by id, as

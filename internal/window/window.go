@@ -64,6 +64,7 @@ type Service struct {
 func NewService(dir, base string, frameKey []byte, data *windata.Pool, files *library.Service) *Service {
 	s := &Service{dir: dir, base: base, frameKey: frameKey, data: data, files: files}
 	files.SetShown(s.shown)
+	files.SetOutdated(s.outdated)
 	return s
 }
 

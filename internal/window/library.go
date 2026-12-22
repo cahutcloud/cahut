@@ -167,6 +167,25 @@ func (s *Service) shown(ctx context.Context, c *operation.Call, files []int64) (
 	return names, nil
 }
 
+// outdated returns the Windows whose current version shows what the file of a
+// library given by id held before it was replaced, once or several times, as
+// room/name, among those that the person c acts for may update: neither those
+// of the trash, nor those that moderators withdrew. The library asks it: see
+// library.Service.SetOutdated.
+func (s *Service) outdated(ctx context.Context, c *operation.Call, file int64) ([]string, error) {
+	found, err := s.query(ctx, c, `w.trashed_at IS NULL AND w.withdrawn_at IS NULL AND EXISTS (
+		SELECT 1 FROM library_files f JOIN window_files s ON s.file_id = f.id AND s.content_id != f.content_id
+		WHERE f.id = ? AND s.window_id = w.id AND s.number = w.version)`, file)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(found))
+	for i, w := range found {
+		names[i] = w.Room + "/" + w.Name
+	}
+	return names, nil
+}
+
 // showing returns which of the files of libraries given by id the current
 // version of each Window shows, by the id of the Window.
 func showing(ctx context.Context, tx *sql.Tx, files []int64) (map[int64][]int64, error) {

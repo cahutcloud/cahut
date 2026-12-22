@@ -48,16 +48,27 @@ func refuses(t *testing.T, f *fixture, who operation.Actor, name string, in any)
 	return err
 }
 
-// send sends to a library, for who, a file that holds size bytes of body,
-// as in says, and returns it as room/name.
-func (f *fixture) send(t *testing.T, who operation.Actor, in library.StartInput, body io.Reader) string {
+// upload sends to a library, for who, a file that holds size bytes of body,
+// as in says, and returns what the end of its upload says, each time that it
+// is asked.
+func (f *fixture) upload(t *testing.T, who operation.Actor, in library.StartInput, body io.Reader) func() library.Added {
 	t.Helper()
 	started := do[library.Started](t, f, person(who), "start_upload", in)
 	if n, err := f.lib.Receive(context.Background(), f.db, started.Upload, 0, body); err != nil || n != in.Size {
 		t.Fatalf("a part of %s = %d bytes, %v", in.Name, n, err)
 	}
 	visitor := operation.Actor{Kind: operation.Visitor, Via: "api"}
-	return do[library.Added](t, f, visitor, "finish_upload", library.FinishInput{Upload: started.Upload}).File.File
+	return func() library.Added {
+		t.Helper()
+		return do[library.Added](t, f, visitor, "finish_upload", library.FinishInput{Upload: started.Upload})
+	}
+}
+
+// send sends to a library, for who, a file that holds size bytes of body,
+// as in says, and returns it as room/name.
+func (f *fixture) send(t *testing.T, who operation.Actor, in library.StartInput, body io.Reader) string {
+	t.Helper()
+	return f.upload(t, who, in, body)().File.File
 }
 
 // addFile sends a file that holds body to the library of room, the personal
@@ -450,6 +461,54 @@ func TestReplacingLeavesWindowsAsTheyAre(t *testing.T) {
 		t.Errorf("after a rollback, the Window shows %q", got)
 	}
 	outdated("after a rollback", true)
+}
+
+// TestReplaceNamesTheWindowsToUpdate checks that the end of an upload that
+// replaces a file names, to the person who sent it, the Windows that show
+// what the file held, and that this person may update.
+func TestReplaceNamesTheWindowsToUpdate(t *testing.T) {
+	f := setup(t)
+	f.team(t)
+	file := f.addFile(t, f.olivier, "marketing", "team.jpg", "former")
+	photo := map[string]string{"img/team.jpg": file, "img/again.jpg": file}
+	f.showing(t, f.olivier, "marketing", "Plan", photo)
+	f.showing(t, f.olivier, "", "Site", photo)
+	f.showing(t, f.camille, "marketing", "Draft", photo)
+	do[AccessSet](t, f, f.camille, "set_window_access", AccessInput{Window: "marketing/draft", Access: AccessAuthor})
+	f.showing(t, f.olivier, "marketing", "Old", photo)
+	do[Window](t, f, f.olivier, "trash_window", RefInput{Window: "marketing/old"})
+	f.showing(t, f.olivier, "marketing", "Without", photo)
+	do[Window](t, f, f.olivier, "update_window", UpdateInput{Window: "marketing/without", Remove: []string{"img/team.jpg", "img/again.jpg"}})
+	f.showing(t, f.olivier, "marketing", "Withdrawn", photo)
+	if _, err := f.db.Write.ExecContext(context.Background(), "UPDATE windows SET withdrawn_at = '2026-12-22T10:00:00Z', withdrawn_reason = 'Spam' WHERE name = 'withdrawn'"); err != nil {
+		t.Fatal(err)
+	}
+
+	names := func(when string, got library.Added, want ...string) {
+		t.Helper()
+		if slices.Sort(got.Outdated); !slices.Equal(got.Outdated, want) {
+			t.Errorf("%s, finish_upload names %q, want %q", when, got.Outdated, want)
+		}
+	}
+	replace := func(who operation.Actor, body string) func() library.Added {
+		t.Helper()
+		return f.upload(t, who, library.StartInput{Replace: file, Size: int64(len(body))}, strings.NewReader(body))
+	}
+	end := replace(f.olivier, "newer")
+	names("once olivier replaced the photo", end(), "marketing/plan", "olivier/site")
+	// An answer that was lost on its way is asked again.
+	names("asked again", end(), "marketing/plan", "olivier/site")
+
+	// What an update placed again is not to update any more. A Window that
+	// shows what the file held two replacements ago is.
+	do[Window](t, f, f.olivier, "update_window", UpdateInput{Window: "marketing/plan",
+		Files: []File{{Path: "img/team.jpg", FromFile: file}, {Path: "img/again.jpg", FromFile: file}}})
+	names("once a Window was updated", end(), "olivier/site")
+	names("once camille replaced it too", replace(f.camille, "the newest")(), "marketing/draft", "marketing/plan")
+	names("once olivier did again", replace(f.olivier, "the very newest")(), "marketing/plan", "olivier/site")
+
+	names("for a file that replaces nothing",
+		f.upload(t, f.olivier, library.StartInput{Room: "marketing", Name: "team.jpg", Size: 5}, strings.NewReader("other"))())
 }
 
 // TestEditsAndPathsLeaveLibraryFiles checks that an update edits no file of

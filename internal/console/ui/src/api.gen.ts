@@ -185,7 +185,7 @@ export interface Added {
   changed_at: string;
   /** the Windows that show it */
   windows?: string[];
-  /** the Windows that show the file that this one replaced */
+  /** for a replacement, the Windows that still show what the file held before, among those that the person of the upload may update */
   outdated?: string[];
 }
 

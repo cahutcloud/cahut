@@ -78,7 +78,7 @@ type FinishInput struct {
 // Added is the output of finish_upload.
 type Added struct {
 	File
-	Outdated []string `json:"outdated,omitempty" jsonschema:"the Windows that show the file that this one replaced"`
+	Outdated []string `json:"outdated,omitempty" jsonschema:"for a replacement, the Windows that still show what the file held before, among those that the person of the upload may update"`
 }
 
 // CancelInput is the input of cancel_upload.
@@ -618,8 +618,11 @@ func (s *Service) finish(ctx context.Context, c *operation.Call, in FinishInput)
 	}
 	if u.ended() {
 		f, err := describe(ctx, c.Tx, u.file)
+		if err != nil {
+			return Added{}, err
+		}
 		c.Log(f.File, "already finished")
-		return Added{File: f}, err
+		return s.added(ctx, c, u, f)
 	}
 
 	x, ok := c.Kept().(examined)
@@ -660,7 +663,24 @@ func (s *Service) finish(ctx context.Context, c *operation.Call, in FinishInput)
 		}
 	}
 	// The limits may be lower than when the upload began.
-	return Added{File: f}, settings.CheckFileAdded(ctx, c, u.room, f.Size)
+	if err := settings.CheckFileAdded(ctx, c, u.room, f.Size); err != nil {
+		return Added{}, err
+	}
+	return s.added(ctx, c, u, f)
+}
+
+// added returns the output of finish_upload for the file f, which the upload
+// u became: with the Windows to update when it replaced another, which an
+// upload through a link never does. An end that is asked again says them
+// too, for its first answer may not have been heard.
+func (s *Service) added(ctx context.Context, c *operation.Call, u upload, f File) (Added, error) {
+	out := Added{File: f}
+	if u.replaces == 0 || s.outdated == nil {
+		return out, nil
+	}
+	var err error
+	out.Outdated, err = s.outdated(ctx, c, u.replaces)
+	return out, err
 }
 
 // enter puts in the library of its Room what the upload u sent, and returns
