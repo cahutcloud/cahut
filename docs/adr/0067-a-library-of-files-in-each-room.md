@@ -33,7 +33,7 @@ The list of tools has a bound, 48 KB ([ADR 65](0065-the-list-of-tools-under-48-k
 | --- | --- |
 | A file | 500 MB |
 | A library | 2,000 files, those on their way included |
-| An upload left unfinished | removed after 24 hours |
+| An upload left unfinished | removed after 24 hours, or once it has been silent for 10 minutes and its person starts another that needs its place |
 
 ### Files in Windows
 
@@ -42,15 +42,18 @@ The list of tools has a bound, 48 KB ([ADR 65](0065-the-list-of-tools-under-48-k
 - **A published page never changes by itself.** Replacing or deleting a file leaves the Windows that show it as they are. After a replacement, the console offers to update the Windows that show the former file and that the person may change: each gets a new version, through `update_window`, which `rollback_window` undoes.
 - **A content is kept once.** Its file on the disk is linked into each version that shows it. It goes when neither the library, nor an upload, nor a version of a Window keeps it.
 - The limits of [ADR 30](0030-kind-and-limits-of-each-cahut.md) count it once too, for as long as anything keeps it. The other files of a Window still count once for each version. The 32 MiB of a Window count its own files only; its 500 files count all.
-- `get_window` gives the reference, the size and the type of such a file, never its content, and `edits` do not change it.
+- `get_window` says that such a file comes from a library, with its size and its type, never its content, and `edits` do not change it. It gives its reference only to those who read that library: `olivier/passport.jpg` says something of a personal Room.
 
 ### Sending a file
 
 - **The bytes go from the browser to the Cahut, in parts of 8 MiB**, never through MCP. An upload that is cut resumes where the server stopped.
 - An upload starts and ends with an operation of the registry ([ADR 1](0001-operation-registry.md)). Its parts do not go through it: they change nothing that anyone sees, since a file enters the library only when its upload ends. No part holds the one write connection of the Cahut while its bytes arrive.
-- An upload counts in the disk at the size it announced. The limits, and the 1 GiB left free on the server, are checked when it starts and again when it ends.
+- An upload counts in the disk at the size it announced. The limits are checked when it starts and again when it ends, and the 1 GiB left free on the server at each part too.
+- **An upload acts for its person, from its start to its end.** When it ends, Cahut checks again that the person is active and in the Room: who left it adds nothing and replaces nothing. An upload whose end was not heard may end again, with the same answer.
+- A call that holds no upload and no link of the Cahut is refused, and not logged: there is no one to name.
 - **The browser makes photos lighter**, 2,560 pixels on their long side, unless the person keeps the originals.
-- **The server erases where a photo or a video was taken**, from JPEG, PNG, WebP, MP4 and MOV files, whoever sends them, unless the person keeps the originals. It reads the format from the bytes, not from the name. A HEIC photo is kept as it is, and the console says so.
+- **The server erases where a photo or a video was taken**, from JPEG, PNG, WebP, MP4 and MOV files, whoever sends them, unless the person keeps the originals. It reads the format from the bytes, not from the name. From a photo go the GPS data, the XMP and IPTC blocks, the notes of the maker, and what follows the image, such as the video of a motion photo. From a video go its blocks of metadata, and every track that is not picture, sound or text, such as the GPS track of an action camera. The orientation and the date stay.
+- A HEIC photo is kept as it is, with its location. Whoever sends one is told: in the console, on the page of a link, in the answer to `curl`, and in the list that the AI reads.
 - The server makes a thumbnail of each photo, 640 pixels at most. A video has the first image that the browser read, written again by the server.
 - The console says when a file will not show everywhere: a HEIC photo, an HEVC video. It keeps the file.
 
@@ -58,15 +61,18 @@ The list of tools has a bound, 48 KB ([ADR 65](0065-the-list-of-tools-under-48-k
 
 - **The Files screen of the console**, for each Room: people drop, paste or choose files.
 - **An upload link that an AI gives**, with `list_files`: a page, `/console/upload#<capability>`, that its person opens without an account, and an address for `curl -T`, for an AI with a shell. What comes in goes to the library of the Room that the AI named, and stays there.
-- **The link is a capability, and Cahut keeps no record of it.** It names the person, their AI, the Room and its end, an hour later. It is signed with HMAC-SHA256, under a key of its own. Each file that starts or ends its way through it checks that the person is active and in the Room, and that the AI is still connected, may write and reaches the Room.
+- **The link is a capability, and Cahut keeps no record of it.** It names the person, their AI, the Room and its end, an hour later. It is signed with HMAC-SHA256, under a key of its own. Each file that starts or ends its way through it checks, beside the person, that the AI is still connected, may write and reaches the Room.
 - A link takes 200 files and 2 GB.
-- The page shows nothing of the library, and deletes nothing.
+- The page shows nothing of the library, and deletes nothing. It says that the AI may ask for small previews.
+- An upload by `curl` that breaks is dropped: it cannot resume.
 
 ### What AIs get
 
 - **One tool more, `list_files`**: the files of a Room, the latest first, with their reference, type, size, dimensions and duration, a search, and an upload link on demand. An AI that may only read gets the list and no link.
-- **The AI sees photos in small.** It names up to 10 files in a call, and gets their thumbnails as images of MCP. A list asked without names sends no image, and the original never goes.
+- **The AI sees photos in small.** It names up to 10 files in a call, and gets their thumbnails as images of MCP. A list asked without names sends no image, and the original never goes. An AI that may only read, or that reaches some Rooms, sees the previews of the files that it may list, and no others.
+- `list_files` names the Windows that show a file, among those that the caller may open with `get_window`.
 - Advice goes in the answer, not in the description of the tool: a PDF is linked in a new tab, since browsers do not show one inside a sandboxed page.
+- The refusal of a base64 that does not decode names the upload link.
 
 ### Serving files to the console
 
@@ -74,7 +80,7 @@ The list of tools has a bound, 48 KB ([ADR 65](0065-the-list-of-tools-under-48-k
 
 ### The Logbook
 
-- Each file added, renamed, replaced or deleted is logged with its name and its size, and with the AI whose link brought it. The names of the photos shown to an AI are logged. The link and the contents are not.
+- Each file added, renamed, replaced or deleted is logged with its name and its size, and with the AI whose link brought it. The names of the photos shown to an AI are logged. The link and the contents are not. A publication says how many of its files come from a library, without their names, which may be those of a personal Room.
 
 ### Later
 
@@ -85,7 +91,8 @@ The list of tools has a bound, 48 KB ([ADR 65](0065-the-list-of-tools-under-48-k
 
 - A person sends the photos of a site from their phone, in the conversation, and the AI places them by their names.
 - **The thumbnails that an AI asks for go to the company that runs it.** The rest of a file goes from the browser to the Cahut. The console and the documentation say so.
-- Whoever holds an upload link adds files for an hour, in the name of its person. They read nothing and publish nothing. The company that runs the AI holds the link, as it holds a share link.
+- Whoever holds an upload link adds files for an hour, in the name of its person. They read nothing and publish nothing; the name that a file gets, `team-2.jpg`, tells them that another holds `team.jpg`. The company that runs the AI holds the link, as it holds a share link.
+- An AI places a file of a personal Room in a Window that is already public without a Knock, as it writes any page of it: `rollback_window` undoes it. The Knock comes when a Window opens to the public ([ADR 21](0021-ais-knock-first.md)).
 - Deleting a file that a Window still shows frees no disk, and the console says so.
 - Windows now hold real photos and videos. A public Window may hand any file to anyone: the limits of ADR 30, and the reports of [ADR 54](0054-reporting-and-withdrawing-a-window.md), are what holds it.
 - Deleting a Room takes its library. Deleting a person leaves their files in the Rooms that stay, without their name.
