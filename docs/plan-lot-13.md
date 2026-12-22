@@ -670,6 +670,42 @@ type Pictured interface{ Pictures() []Picture }
 
 ---
 
+## Recette
+
+Le 22 décembre 2026, sur `demo.staging.cahut.cloud`, une Cahut collaborative de la préproduction en 1.6.0, le binaire de la release.
+
+**La mise en place.**
+- Dix photos d'essai portent des noms neutres, `IMG_5001.jpg` à `IMG_5010.jpg` : une légende juste vient de l'image, pas du nom.
+- Vingt photos de 4 032 pixels de large, 60 Mo en tout, et une vidéo de 314 Mo partent de la page du lien, dans un Chrome sans fenêtre à la taille d'un téléphone. La coupure du réseau est simulée par le navigateur.
+- Codex (0.159.0) tourne en ligne de commande, dans un dossier vierge. On lui demande une galerie des photos, on envoie dix photos à l'adresse qu'il donne, puis on lui dit « C'est fait ».
+
+**Les critères.**
+
+| Critère | Résultat |
+| --- | --- |
+| 1. « Fais un site avec mes photos » | Passe avec Codex, en local et en préproduction. Il donne le lien de lui-même, demande les dix aperçus et publie en une trentaine de secondes. Les dix légendes de l'essai local sont justes. Non essayé dans claude.ai ni ChatGPT |
+| 1. Vingt photos en moins d'une minute | Passe : 3,9 secondes. Non essayé sur un vrai téléphone |
+| 2. Une vidéo de 300 Mo, coupée une minute | Passe, depuis la page du lien : coupée à 32 %, elle reprend où elle en était. Un second essai, coupé dix secondes, le mesure : 27 morceaux partent après la coupure, sur 38 |
+| 3. Des images envoyées avec `curl` | Passe : dix photos en 1,2 seconde, sans base64 ni secret dans le Logbook. Envoyées par un script, pas par Claude Code |
+| 4. Une photo de plus dans un site | Passe : l'appel pèse 215 octets, et ne porte que la page changée et un `from_file` |
+| 5. Un lecteur sans compte | Passe : aucune adresse n'ouvre un fichier de la bibliothèque, et le lien d'envoi ne lit rien |
+
+**La vidéo reçue est celle qui est partie.** Comparée par blocs de 64 Ko, elle n'en a qu'un de différent, sur 4 799 : la boîte `udta`, où un téléphone écrit le lieu, que Cahut blanchit comme prévu.
+
+**La sauvegarde.** Faite et restaurée comme la doc le dit, elle rend les 192 fichiers des bibliothèques et des Windows avec la même empreinte. Les 20 liens durs sont gardés, et l'aperçu et la Window répondent.
+
+**Le poids de la liste.** 44 outils et 42 091 octets pour une administratrice, sous la borne de 49 152 octets. Le catalogue des skills y est compris.
+
+**L'installation.** L'essai sur AlmaLinux 10, avec une mise à jour, une mise à jour cassée et un retour en arrière, passe avec le code de la release. Celui sur Ubuntu passe dans la CI.
+
+**Ce qui n'a pas été essayé.**
+- Un iPhone et un téléphone Android réels, Safari et Firefox.
+- claude.ai et ChatGPT : leurs connexions à la préproduction ont pris fin après la recette du lot 12.
+- Claude Code, dont la connexion avait expiré sur la machine d'essai, et Mistral Vibe, dont le compte n'a plus de budget. On ne sait donc pas encore si ces quatre clients montrent les aperçus à leur modèle.
+- Un disque qui se remplit au milieu d'un fichier.
+
+---
+
 ## Hors du lot 13
 
 Les fichiers des visiteurs d'une Window, une galerie qui se remplit seule, déposer sur la Window elle-même, convertir les vidéos, les dossiers, la lecture d'un fichier par l'IA, `from_file` dans un skill, et les entrées de fichiers de MCP quand des clients les prendront.
