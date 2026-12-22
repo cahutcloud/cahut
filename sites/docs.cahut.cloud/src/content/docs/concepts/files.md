@@ -9,15 +9,15 @@ Each Room, personal Rooms included, has a library: the photos, videos, PDFs and 
 
 **On a phone**, or in any conversation with your AI:
 
-1. Ask for the page: "Make a site with the photos of our open day, and publish it in marketing."
-2. Your AI gives you a link. Open it, and choose your photos. It asks for no account.
-3. Go back to the conversation, and say that it is done.
+1. Ask an AI that is [connected to your Cahut](/connect/ai-clients/): "Make a site with the photos of our open day."
+2. It gives you a link. Open it on the device that holds your photos, and choose them. It asks for no account.
+3. Keep that page open until it says that your files are received. Then go back to the conversation, and say that it is done.
 
 **On a computer**, from the console:
 
 1. Open the Room in [the console](/admin/console/), then its tab **Files**.
 2. Drop your files on the page, paste them, or choose them.
-3. Ask your AI: "Make a site with the last photos of marketing."
+3. Once they are all sent, ask your AI: "Make a site with the photos I just sent to marketing."
 
 ## Send files
 
@@ -88,7 +88,7 @@ Phones and cameras write in each photo and video where it was taken. Cahut erase
 | A video | The place, its titles, its cover, its subtitles, what a camera writes among the pictures, and the other tracks, such as the GPS track of an action camera | The picture, the sound, the timecode and the date |
 
 - To show subtitles, keep the original of the video, or give the page a `.vtt` file.
-- Cahut cannot clean some files, or not whole, such as photos in HEIC, TIFF, AVIF or a raw format, videos in WebM, MKV or AVI, and a file that is damaged. It tells you, and your AI: "It may still say where it was taken." It says so of the originals that you keep, too.
+- Cahut cannot clean some files, or not whole, such as photos in HEIC, TIFF, AVIF or a raw format, videos in WebM, MKV or AVI, and a file that is damaged. It tells you, and your AI: "It may still say where it was taken." It says so too of the photos and videos that you keep as originals.
 - Any other file stays as it is, such as a sound recording or a PDF, with all that it says: its author, or the place of a recording. Cahut does not mark it.
 - Cameras differ, and one may write the place where Cahut does not look. When a place must stay private, check the file yourself before you send it, and what it shows: a street sign stays.
 

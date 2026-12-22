@@ -72,7 +72,7 @@ To make a page with the photos of a folder, name the folder:
 Make a site with the photos of ~/Pictures/open-day, and publish it on Cahut.
 ```
 
-Claude Code asks the Cahut for a link, sends the photos to your Room with `curl`, then places them in the Window. `curl` does not make photos smaller, as the console does: Claude Code sends reduced copies of the large ones, when its [plugin](/connect/claude-plugin/) or you tell it to. See [Files](/concepts/files/#from-a-terminal).
+Claude Code asks the Cahut for a link, sends the photos to your Room with `curl`, then places them in the Window. Unlike the console, `curl` does not make photos smaller: Claude Code sends reduced copies of the large ones, when its [plugin](/connect/claude-plugin/) or you tell it to. See [Files](/concepts/files/#from-a-terminal).
 
 [Publish a Window](/connect/publish/) says what the AI sends and the rules its files follow.
 
