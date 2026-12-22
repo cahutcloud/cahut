@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -39,7 +40,7 @@ func TestPlace(t *testing.T) {
 				hardLink = func(string, string) error { return tt.link }
 			}
 			dst := filepath.Join(t.TempDir(), "a.jpg")
-			if err := f.s.Place(file.UID, tt.size, dst); err != nil {
+			if err := f.s.Place(context.Background(), file.UID, tt.size, dst); err != nil {
 				t.Fatal(err)
 			}
 			got, err := os.ReadFile(dst)
@@ -53,7 +54,7 @@ func TestPlace(t *testing.T) {
 			}
 			// Another file of the version is never written over, nor the
 			// content that it shares.
-			if err := f.s.Place(file.UID, tt.size, dst); err == nil {
+			if err := f.s.Place(context.Background(), file.UID, tt.size, dst); err == nil {
 				t.Error("a file was placed over another")
 			}
 			if string(f.read(t, file.UID)) != "a photo" {
@@ -77,7 +78,7 @@ func TestPlaceNeedsRoomForACopy(t *testing.T) {
 	hardLink = func(string, string) error { return errors.ErrUnsupported }
 	disk.Free = func(string) (int64, error) { return disk.MinFreeSpace + file.Size - 1, nil }
 	dst := filepath.Join(t.TempDir(), "a.jpg")
-	if err := f.s.Place(file.UID, file.Size, dst); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "almost full") {
+	if err := f.s.Place(context.Background(), file.UID, file.Size, dst); !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), "almost full") {
 		t.Errorf("Place on a full disk = %v", err)
 	}
 	disk.Free = free
@@ -88,11 +89,31 @@ func TestPlaceNeedsRoomForACopy(t *testing.T) {
 		if err := change(); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.s.Place(file.UID, file.Size, dst); !errors.Is(err, operation.ErrNotFound) || !strings.Contains(err.Error(), "send it again") {
+		err := f.s.Place(context.Background(), file.UID, file.Size, dst)
+		refused(t, err, "content_lost")
+		if !errors.Is(err, operation.ErrNotFound) || !strings.Contains(err.Error(), "send it again") {
 			t.Errorf("%s: Place = %v", name, err)
 		}
 		if _, err := os.Stat(dst); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s: a file was placed", name)
 		}
+	}
+}
+
+// TestPlaceStopsWithItsCall stops the copy of a content, which may be a
+// video of 500 MB, once nobody waits for its call.
+func TestPlaceStopsWithItsCall(t *testing.T) {
+	f := setup(t)
+	f.add(t, f.olivier, "", "team.jpg", "a photo")
+	file, err := f.found(f.olivier, "olivier/team.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func(old func(string, string) error) { hardLink = old }(hardLink)
+	hardLink = func(string, string) error { return errors.ErrUnsupported }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := f.s.Place(ctx, file.UID, file.Size, filepath.Join(t.TempDir(), "a.jpg")); !errors.Is(err, context.Canceled) {
+		t.Errorf("Place in a call that ended = %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package window
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -13,7 +14,15 @@ import (
 )
 
 func TestTextOf(t *testing.T) {
-	got := textOf(pagesOf([]decoded{
+	text := func(files []decoded) string {
+		t.Helper()
+		got, err := textOf(files, func(p decoded) ([]byte, error) { return nil, fmt.Errorf("%s is given, not read", p.path) })
+		if err != nil {
+			t.Error(err)
+		}
+		return got
+	}
+	got := text([]decoded{
 		{path: "b.html", data: []byte("<p>Second page</p>")},
 		{path: "css/deck.css", data: []byte("ignored")},
 		{path: "a.HTM", data: []byte("<p>First   page</p>")},
@@ -21,7 +30,7 @@ func TestTextOf(t *testing.T) {
 			<script>const secret = "nothing";</script></head><body><h1>Été&nbsp;en <b>Bretagne</b></h1>
 			<img src="a.png" alt="A map of sales"><template><p>Not shown</p></template><template/><noscript>Turn on scripts</noscript>
 			<svg><text>Drawn</text></svg><p>The end &amp; more</p></body></html>`)},
-	}))
+	})
 	want := "Q3 review Été en Bretagne A map of sales Drawn The end & more First page Second page"
 	if got != want {
 		t.Errorf("textOf =\n%q, want\n%q", got, want)
@@ -29,15 +38,27 @@ func TestTextOf(t *testing.T) {
 
 	// The text stops at MaxText, between two words.
 	long := strings.Repeat("word ", MaxText/4)
-	if got := textOf([]decoded{{path: "index.html", data: []byte(long)}, {path: "more.html", data: []byte("after")}}); len(got) > MaxText || strings.Contains(got, "after") ||
+	if got := text([]decoded{{path: "index.html", data: []byte(long)}, {path: "more.html", data: []byte("after")}}); len(got) > MaxText || strings.Contains(got, "after") ||
 		!strings.HasSuffix(got, "word") {
 		t.Errorf("textOf of a long page: %d bytes, ends with %q", len(got), got[max(len(got)-10, 0):])
 	}
-	if got := textOf([]decoded{{path: "index.html", data: []byte("caf\xe9 au lait")}}); got != "caf� au lait" {
+	if got := text([]decoded{{path: "index.html", data: []byte("caf\xe9 au lait")}}); got != "caf� au lait" {
 		t.Errorf("textOf of a page that is not UTF-8 = %q", got)
 	}
-	if got := textOf(nil); got != "" {
+	if got := text(nil); got != "" {
 		t.Errorf("textOf of no page = %q", got)
+	}
+
+	// Those that the call does not give are read, one after the other, and
+	// none once the text is full.
+	var read []string
+	full, err := textOf([]decoded{{path: "c.html", kept: true}, {path: "a.html", data: []byte("given")}, {path: "b.html", content: 1}, {path: "b.pdf", content: 2}, {path: "d.html", content: 3}},
+		func(p decoded) ([]byte, error) {
+			read = append(read, p.path)
+			return []byte(strings.Repeat("word ", MaxText/9)), nil
+		})
+	if err != nil || !slices.Equal(read, []string{"b.html", "c.html"}) || !strings.HasPrefix(full, "given word") {
+		t.Errorf("textOf read %q for %.20q, %v", read, full, err)
 	}
 }
 

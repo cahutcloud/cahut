@@ -210,7 +210,9 @@ func TestReferencesAreForReadersOfTheLibrary(t *testing.T) {
 	marketing := f.team(t)
 	file := f.addFile(t, f.olivier, "", "passport.jpg", "a photo")
 	f.showing(t, f.olivier, "marketing", "Plan", map[string]string{"img/a.jpg": file})
-	// reference returns from_file of the photo, as who reads it.
+	replaced := false
+	// reference returns from_file of the photo, as who reads it, and checks
+	// that they learn with it, and only so, that the library has another.
 	reference := func(who operation.Actor) string {
 		t.Helper()
 		files := do[Detail](t, f, who, "get_window", GetInput{Window: "marketing/plan"}).Files
@@ -220,6 +222,9 @@ func TestReferencesAreForReadersOfTheLibrary(t *testing.T) {
 		page, _ := json.Marshal(files[1])
 		if strings.Contains(string(page), "library") || strings.Contains(string(page), "from_file") {
 			t.Errorf("a file of the Window itself = %s", page)
+		}
+		if want := replaced && files[0].FromFile != ""; files[0].Outdated != want {
+			t.Errorf("%s reads outdated %t with from_file %q, want %t", who.Handle, files[0].Outdated, files[0].FromFile, want)
 		}
 		return files[0].FromFile
 	}
@@ -235,6 +240,9 @@ func TestReferencesAreForReadersOfTheLibrary(t *testing.T) {
 	}
 	check(map[string]string{"olivier": file, "his AI": file})
 	do[library.File](t, f, person(f.olivier), "rename_file", library.RenameFileInput{File: file, Name: "me.jpg"})
+	check(map[string]string{"olivier": "olivier/me.jpg", "his AI": "olivier/me.jpg"})
+	f.replaceFile(t, f.olivier, "olivier/me.jpg", "a newer one")
+	replaced = true
 	check(map[string]string{"olivier": "olivier/me.jpg", "his AI": "olivier/me.jpg"})
 	do[library.DeletedFile](t, f, person(f.olivier), "delete_file", library.DeleteFileInput{File: "olivier/me.jpg"})
 	check(nil)
@@ -409,6 +417,15 @@ func TestReplacingLeavesWindowsAsTheyAre(t *testing.T) {
 	w := f.showing(t, f.olivier, "", "Site", map[string]string{"img/a.jpg": file})
 	f.replaceFile(t, f.olivier, file, "a newer one")
 	photo := func() string { return reads(t, filepath.Join(f.folder(t, w), "img/a.jpg")) }
+	// outdated checks what get_window says of the photo beside from_file.
+	outdated := func(when string, want bool) {
+		t.Helper()
+		got := do[Detail](t, f, f.olivier, "get_window", GetInput{Window: w.ID}).Files[0]
+		if got.Path != "img/a.jpg" || got.FromFile != file || got.Outdated != want {
+			t.Errorf("%s: %+v, want outdated %t", when, got, want)
+		}
+	}
+	outdated("after a replacement", true)
 	if got := photo(); got != "former" {
 		t.Errorf("after a replacement, the Window shows %q", got)
 	}
@@ -419,10 +436,12 @@ func TestReplacingLeavesWindowsAsTheyAre(t *testing.T) {
 	if got := photo(); got != "former" {
 		t.Errorf("after an update that does not name it, the Window shows %q", got)
 	}
+	outdated("after an update that does not name it", true)
 	do[Window](t, f, f.olivier, "update_window", UpdateInput{Window: w.ID, Files: []File{{Path: "img/a.jpg", FromFile: file}}})
 	if got := photo(); got != "a newer one" {
 		t.Errorf("after an update that places it again, the Window shows %q", got)
 	}
+	outdated("after an update that places it again", false)
 	if got := f.shownTo(t, f.olivier, file); !slices.Equal(got, []string{"olivier/site"}) {
 		t.Errorf("%q show the new photo", got)
 	}
@@ -430,6 +449,7 @@ func TestReplacingLeavesWindowsAsTheyAre(t *testing.T) {
 	if got := photo(); got != "former" {
 		t.Errorf("after a rollback, the Window shows %q", got)
 	}
+	outdated("after a rollback", true)
 }
 
 // TestEditsAndPathsLeaveLibraryFiles checks that an update edits no file of
@@ -438,7 +458,7 @@ func TestReplacingLeavesWindowsAsTheyAre(t *testing.T) {
 func TestEditsAndPathsLeaveLibraryFiles(t *testing.T) {
 	f := setup(t)
 	file := f.addFile(t, f.olivier, "", "notes.txt", "some notes")
-	page := f.addFile(t, f.olivier, "", "page.html", "<p>xylophone</p>")
+	page := f.addFile(t, f.olivier, "", "page.html", "<p>a page</p>")
 	f.showing(t, f.olivier, "", "Site", map[string]string{"notes.txt": file, "page.html": page})
 	err := refuses(t, f, f.olivier, "update_window", UpdateInput{Window: "olivier/site", Edits: []Edit{{Path: "notes.txt", Find: "some", Replace: "no"}}})
 	if want := `edit 1: "notes.txt" is a file of a library: place another one there with from_file, or give it whole in files`; !errors.Is(err, operation.ErrInvalid) || !strings.Contains(err.Error(), want) {
@@ -462,9 +482,92 @@ func TestEditsAndPathsLeaveLibraryFiles(t *testing.T) {
 	if got.Content != "mine" || got.Library || got.FromFile != "" {
 		t.Errorf("once given whole: %+v", got)
 	}
-	// Nor does the search of Windows read the page of a library, which stays.
-	if got := do[List](t, f, f.olivier, "list_windows", ListInput{Query: "xylophone"}); len(got.Windows) != 0 {
-		t.Errorf("a search finds %+v by what a file of a library holds", got.Windows)
+}
+
+// TestSearchReadsPagesOfLibraries checks that a search finds a Window by the
+// pages that it shows from a library, as by its own: up to a bound, since
+// such a file may weigh 500 MB, and by the pages alone.
+func TestSearchReadsPagesOfLibraries(t *testing.T) {
+	f := setup(t)
+	finds := func(word string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, w := range do[List](t, f, f.olivier, "list_windows", ListInput{Query: word}).Windows {
+			got = append(got, w.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("a search for %s finds %q, want %q", word, got, want)
+		}
+	}
+	comment := "<!--" + strings.Repeat("x", 1<<20) + "-->"
+	small := f.addFile(t, f.olivier, "", "page.html", "<p>xylophone</p>")
+	// The end of its upload has not cut this one to its size yet.
+	if err := os.WriteFile(f.contents(t)[0], []byte("<p>xylophone</p><p>zither</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	long := f.addFile(t, f.olivier, "", "long.html", "<p>clarinet</p>"+comment+"<p>bassoon</p>")
+	notes := f.addFile(t, f.olivier, "", "notes.txt", "a trombone")
+	w := f.showing(t, f.olivier, "", "Site", map[string]string{"page.html": small, "long.html": long, "notes.txt": notes})
+	for range 2 {
+		finds("xylophone", "site")
+		finds("clarinet", "site")
+		for _, word := range []string{"zither", "bassoon", "trombone"} {
+			finds(word)
+		}
+		// The pages stay in the next version, which reads them in the one
+		// before, whatever becomes of the library.
+		for _, content := range f.contents(t) {
+			if err := os.Remove(content); err != nil {
+				t.Fatal(err)
+			}
+		}
+		do[Window](t, f, f.olivier, "update_window", UpdateInput{Window: w.ID, Edits: []Edit{{Path: "index.html", Find: "<h1>", Replace: "<h1>- "}}})
+	}
+
+	// Pages without a word do not have a call read gigabytes: those of a
+	// library stop at 32 MiB together, and those of the Window are all read.
+	blank, tuba := f.addFile(t, f.olivier, "", "blank.html", comment), f.addFile(t, f.olivier, "", "tuba.html", "<p>tuba</p>")
+	many := map[string]string{"z.html": tuba}
+	for i := range 32 {
+		many[fmt.Sprintf("a/%d.html", i)] = blank
+	}
+	f.showing(t, f.olivier, "", "Oboe", many)
+	finds("tuba")
+	finds("oboe", "oboe")
+	delete(many, "a/0.html")
+	f.showing(t, f.olivier, "", "Viola", many)
+	finds("tuba", "viola")
+}
+
+// TestPublishWhereACrashLeftFiles publishes a Window under an id that a call
+// took before it: Cahut stopped between the files of that call and its
+// commit, and left a folder and a database that no row names.
+func TestPublishWhereACrashLeftFiles(t *testing.T) {
+	f := setup(t)
+	first := do[Window](t, f, f.olivier, "publish_window", json.RawMessage(petition(`, "INSERT INTO signatures (name, email) VALUES ('Ana', 'ana@example.com')"`, "")))
+	id, _, err := current(context.Background(), f.db, first.Room, first.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.data.Stop(f.s.dataDir(id))
+	left := filepath.Dir(f.s.Dir(id+1, 1))
+	if err := os.CopyFS(left, os.DirFS(filepath.Dir(f.s.Dir(id, 1)))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(left, "1", "clip.mp4"), []byte("a video"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	w := do[Window](t, f, f.olivier, "publish_window", json.RawMessage(petition("", "")))
+	if got := f.folder(t, w); got != f.s.Dir(id+1, 1) {
+		t.Fatalf("the Window is in %s, not in the folder left", got)
+	}
+	d := do[Detail](t, f, f.olivier, "get_window", GetInput{Window: w.ID})
+	if len(d.Files) != 1 || d.Files[0].Path != "index.html" {
+		t.Errorf("files = %+v", d.Files)
+	}
+	if d.Data == nil || len(d.Data.Tables) != 1 || d.Data.Tables[0].Rows != 0 {
+		t.Errorf("data = %+v, want an empty table", d.Data)
 	}
 }
 

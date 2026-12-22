@@ -233,13 +233,14 @@ var linkFile = (*os.Root).Link
 // writeVersion writes files as the version version of the Window with the
 // given id, whose folder must not exist yet. A file that is kept becomes a
 // link to that of the version from, which costs the disk nothing, or a copy
-// where the file system has no hard links. The writes go through an os.Root,
-// so that no path can leave the folder of the version; the library places
-// its own files, at paths that checkPath accepted.
+// where the file system has no hard links, which stops once ctx is done. The
+// writes go through an os.Root, so that no path can leave the folder of the
+// version; the library places its own files, at paths that checkPath
+// accepted.
 //
 // Versions share the files that stay, and the library those that it places:
 // no file changes once it is written.
-func (s *Service) writeVersion(id int64, version, from int, files []decoded) error {
+func (s *Service) writeVersion(ctx context.Context, id int64, version, from int, files []decoded) error {
 	window := filepath.Dir(s.Dir(id, version))
 	if err := os.MkdirAll(window, 0o750); err != nil {
 		return err
@@ -266,9 +267,9 @@ func (s *Service) writeVersion(id int64, version, from int, files []decoded) err
 		}
 		switch {
 		case f.kept:
-			err = keepFile(root, before, name, f)
+			err = keepFile(ctx, root, before, name, f)
 		case f.content != 0:
-			if err = s.files.Place(f.uid, f.size, filepath.Join(window, name, filepath.FromSlash(f.path))); err != nil {
+			if err = s.files.Place(ctx, f.uid, f.size, filepath.Join(window, name, filepath.FromSlash(f.path))); err != nil {
 				err = fmt.Errorf("file %q: %w", f.path, err)
 			}
 		default:
@@ -283,7 +284,7 @@ func (s *Service) writeVersion(id int64, version, from int, files []decoded) err
 
 // keepFile has the version to of a Window, whose folder is root, show the
 // file f as the version from does.
-func keepFile(root *os.Root, from, to string, f decoded) error {
+func keepFile(ctx context.Context, root *os.Root, from, to string, f decoded) error {
 	old, kept := path.Join(from, f.path), path.Join(to, f.path)
 	if linkFile(root, old, kept) == nil {
 		return nil
@@ -295,17 +296,31 @@ func keepFile(root *os.Root, from, to string, f decoded) error {
 			return err
 		}
 	}
-	return copyFile(root, old, kept)
+	return copyFile(ctx, root, old, kept)
 }
 
-// copyFile copies the file oldname to a new file, newname, both in root.
-func copyFile(root *os.Root, oldname, newname string) error {
+// copyFile copies the file oldname to a new file, newname, both in root,
+// until ctx is done.
+func copyFile(ctx context.Context, root *os.Root, oldname, newname string) error {
 	f, err := root.Open(oldname)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	return createFile(root, newname, f)
+	return createFile(root, newname, &boundReader{ctx: ctx, r: f})
+}
+
+// boundReader stops the copy that reads it once its context is done.
+type boundReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (b *boundReader) Read(p []byte) (int, error) {
+	if err := b.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return b.r.Read(p)
 }
 
 // createFile writes what r holds to a new file of root. It fails when the

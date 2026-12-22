@@ -200,7 +200,7 @@ func TestCompose(t *testing.T) {
 			}
 
 			version++
-			if err := f.s.writeVersion(id, version, 1, got.files); err != nil {
+			if err := f.s.writeVersion(context.Background(), id, version, 1, got.files); err != nil {
 				t.Fatal(err)
 			}
 			if on := onDisk(t, f.s, id, version); !maps.Equal(on, want) {
@@ -309,7 +309,7 @@ func TestUpdateLinksTheFilesThatStay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.writeVersion(id, 2, 1, v.files); err != nil {
+	if err := f.s.writeVersion(context.Background(), id, 2, 1, v.files); err != nil {
 		t.Fatal(err)
 	}
 	if !sameFile(t, f.s, id, "img/a.png") {
@@ -343,11 +343,37 @@ func TestUpdateCopiesWithoutLinks(t *testing.T) {
 	}
 	defer func(old func(*os.Root, string, string) error) { linkFile = old }(linkFile)
 	linkFile = func(*os.Root, string, string) error { return errors.ErrUnsupported }
-	if err := f.s.writeVersion(id, 2, 1, v.files); err != nil {
+	if err := f.s.writeVersion(context.Background(), id, 2, 1, v.files); err != nil {
 		t.Fatal(err)
 	}
 	if two := onDisk(t, f.s, id, 2); !maps.Equal(two, before) || sameFile(t, f.s, id, "img/a.png") {
 		t.Errorf("version 2 holds %q, or links to version 1", two)
+	}
+}
+
+// TestCopiesStopWithTheirCall checks that no copy goes on once nobody waits
+// for its call: that of a file that stays, on a disk without hard links, and
+// that of a file of a library, which may weigh 500 MB.
+func TestCopiesStopWithTheirCall(t *testing.T) {
+	f := setup(t)
+	id := publishFiles(t, f, map[string]string{"index.html": composePage})
+	f.addFile(t, f.olivier, "", "team.jpg", "a photo")
+	content := f.contents(t)[0]
+	// The library copies a content that is longer than its row says.
+	if err := os.WriteFile(content, []byte("a photo, and more"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer func(old func(*os.Root, string, string) error) { linkFile = old }(linkFile)
+	linkFile = func(*os.Root, string, string) error { return errors.ErrUnsupported }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for i, one := range []decoded{
+		{path: "index.html", size: int64(len(composePage)), kept: true},
+		{path: "img/a.jpg", size: 7, content: 1, uid: filepath.Base(content)},
+	} {
+		if err := f.s.writeVersion(ctx, id, i+2, 1, []decoded{one}); !errors.Is(err, context.Canceled) {
+			t.Errorf("the copy of %s in a call that ended: %v", one.path, err)
+		}
 	}
 }
 
@@ -358,7 +384,7 @@ func TestWriteVersionLeavesTheOneBefore(t *testing.T) {
 	f := setup(t)
 	before := map[string]string{"index.html": composePage}
 	id := publishFiles(t, f, before)
-	err := f.s.writeVersion(id, 2, 1, []decoded{
+	err := f.s.writeVersion(context.Background(), id, 2, 1, []decoded{
 		{path: "index.html", size: int64(len(composePage)), kept: true},
 		{path: "index.html", size: 1, data: []byte("x")},
 	})

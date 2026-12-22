@@ -94,10 +94,11 @@ func freedBy(ctx context.Context, tx *sql.Tx, id int64, number int) (int64, erro
 // describePlaced marks those of files, the files of the version number of
 // the Window with the given id, that come from a library. It gives their
 // reference to those alone who read that library: olivier/passport.jpg says
-// something of a personal Room to the members of another.
+// something of a personal Room to the members of another. The same people
+// learn when the library holds another content for it since.
 func describePlaced(ctx context.Context, c *operation.Call, id int64, number int, files []FileInfo) error {
 	rows, err := c.Tx.QueryContext(ctx, `
-		SELECT s.path, coalesce(r.id, 0), coalesce(r.name || '/' || f.name, '')
+		SELECT s.path, coalesce(r.id, 0), coalesce(r.name || '/' || f.name, ''), coalesce(f.content_id != s.content_id, 0)
 		FROM window_files s LEFT JOIN library_files f ON f.id = s.file_id
 			LEFT JOIN rooms r ON r.id = f.room_id AND r.id IN (SELECT room_id FROM room_members WHERE user_id = ?)
 		WHERE s.window_id = ? AND s.number = ?`, c.Actor.UserID, id, number)
@@ -105,20 +106,22 @@ func describePlaced(ctx context.Context, c *operation.Call, id int64, number int
 		return err
 	}
 	defer rows.Close()
-	references := map[string]string{} // by path
+	placed := map[string]FileInfo{} // by path
 	for rows.Next() {
-		var path, reference string
+		var path string
 		var room int64
-		if err := rows.Scan(&path, &room, &reference); err != nil {
+		f := FileInfo{Library: true}
+		if err := rows.Scan(&path, &room, &f.FromFile, &f.Outdated); err != nil {
 			return err
 		}
-		if !c.Actor.Reaches(room) {
-			reference = ""
+		if f.FromFile == "" || !c.Actor.Reaches(room) {
+			f.FromFile, f.Outdated = "", false
 		}
-		references[path] = reference
+		placed[path] = f
 	}
-	for i := range files {
-		files[i].FromFile, files[i].Library = references[files[i].Path]
+	for i, f := range files {
+		p := placed[f.Path]
+		files[i].Library, files[i].FromFile, files[i].Outdated = p.Library, p.FromFile, p.Outdated
 	}
 	return rows.Err()
 }

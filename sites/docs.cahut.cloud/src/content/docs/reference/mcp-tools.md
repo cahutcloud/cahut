@@ -2248,6 +2248,7 @@ Title: Describe a Window. Annotations: `readOnlyHint: true`, `destructiveHint: f
 | `files[].encoding` | string | no | utf-8 or base64 |
 | `files[].from_file` | string | no | for a file of a library that you read, its reference, as from_file takes it; absent once it is deleted there |
 | `files[].library` | boolean | no | the file comes from the library of a Room: its content is not given, and edits do not change it |
+| `files[].outdated` | boolean | no | given with from_file: the file was replaced in its library since, and placing it again shows the new one |
 | `id` | string | yes | the Window's id, which never changes: name the Window by it to find it whatever its name |
 | `kind` | string | yes |  |
 | `links` | array of objects or null | yes | its share links, the latest first, without the links themselves |
@@ -2603,6 +2604,10 @@ Title: Describe a Window. Annotations: `readOnlyHint: true`, `destructiveHint: f
           },
           "library": {
             "description": "the file comes from the library of a Room: its content is not given, and edits do not change it",
+            "type": "boolean"
+          },
+          "outdated": {
+            "description": "given with from_file: the file was replaced in its library since, and placing it again shows the new one",
             "type": "boolean"
           },
           "path": {

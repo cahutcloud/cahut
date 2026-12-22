@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -27,6 +29,10 @@ import (
 // bytes.
 const MaxText = 100 << 10
 
+// maxPage is the most that the search reads of a page that comes from a
+// library, in bytes.
+const maxPage = 1 << 20
+
 // MaxWords is the most words that a search takes.
 const MaxWords = 10
 
@@ -40,41 +46,52 @@ func isPage(p string) bool {
 	return false
 }
 
-// pagesOf returns the HTML pages among files, but those of a library: their
-// contents, which may be of any size, are never read.
-func pagesOf(files []decoded) []decoded {
+// pagesFrom returns a function that reads the pages of a version that its
+// call does not give: one that an update keeps, whose content compose leaves
+// in dir, the folder of the version before, and one that comes from a
+// library. The latter may be of any size: it reads maxPage bytes of each at
+// most, and MaxSize of them all, as much as a version has of its own.
+func (s *Service) pagesFrom(dir string) func(p decoded) ([]byte, error) {
+	left := int64(MaxSize)
+	return func(p decoded) ([]byte, error) {
+		size := p.size
+		if p.content != 0 {
+			size = min(size, maxPage, left)
+			left -= size
+		}
+		if !p.kept {
+			data, err := s.files.Head(p.uid, size)
+			if err != nil {
+				err = fmt.Errorf("file %q: %w", p.path, err)
+			}
+			return data, err
+		}
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return nil, err
+		}
+		defer root.Close()
+		f, err := root.Open(p.path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		return io.ReadAll(io.LimitReader(f, size))
+	}
+}
+
+// textOf returns the text of the HTML pages among files: that of index.html
+// first, then of the others in the order of their paths, without markup,
+// scripts and styles, with the text that stands for images, its spaces
+// folded, and cut at MaxText. read gives the content of a page that files do
+// not hold, one at a time, and only while the text has room for it.
+func textOf(files []decoded, read func(p decoded) ([]byte, error)) (string, error) {
 	var pages []decoded
 	for _, f := range files {
-		if isPage(f.path) && f.content == 0 {
+		if isPage(f.path) {
 			pages = append(pages, f)
 		}
 	}
-	return pages
-}
-
-// readKept reads those of pages that an update keeps, whose contents compose
-// leaves in dir, the folder of the version before.
-func readKept(dir string, pages []decoded) error {
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	for i, p := range pages {
-		if p.kept {
-			if pages[i].data, err = root.ReadFile(p.path); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// textOf returns the text of the HTML pages pages: that of index.html
-// first, then of the others in the order of their paths, without markup,
-// scripts and styles, with the text that stands for images, its spaces
-// folded, and cut at MaxText.
-func textOf(pages []decoded) string {
 	slices.SortFunc(pages, func(a, b decoded) int {
 		switch {
 		case a.path == b.path:
@@ -88,11 +105,18 @@ func textOf(pages []decoded) string {
 	})
 	var b strings.Builder
 	for _, p := range pages {
-		if !pageText(&b, p.data) {
+		data := p.data
+		if p.kept || p.content != 0 {
+			var err error
+			if data, err = read(p); err != nil {
+				return "", err
+			}
+		}
+		if !pageText(&b, data) {
 			break
 		}
 	}
-	return strings.ToValidUTF8(strings.TrimSpace(b.String()), "�")
+	return strings.ToValidUTF8(strings.TrimSpace(b.String()), "�"), nil
 }
 
 // pageText writes the words of the HTML page data to b, after those that b
@@ -240,7 +264,9 @@ func (s *Service) ReadTexts(ctx context.Context, db *store.DB) (int, error) {
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return read, err
 			}
-			texts[i] = textOf(pages)
+			if texts[i], err = textOf(pages, nil); err != nil {
+				return read, err
+			}
 		}
 		tx, err := db.Write.BeginTx(ctx, nil)
 		if err != nil {

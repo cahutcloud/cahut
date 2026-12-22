@@ -442,6 +442,11 @@ func (s *Service) publish(ctx context.Context, c *operation.Call, in PublishInpu
 	if err != nil {
 		return Window{}, err
 	}
+	// No Window has this id, but a call that a crash cut short may have left
+	// the files and the database of one.
+	if err := os.RemoveAll(filepath.Dir(s.Dir(id, w.Version))); err != nil {
+		return Window{}, err
+	}
 	c.OnFailure(func() { s.remove(id) })
 	if w.Declaration.Data != nil {
 		if _, err := s.checkData(ctx, id, w.Declaration.Data); err != nil {
@@ -451,7 +456,11 @@ func (s *Service) publish(ctx context.Context, c *operation.Call, in PublishInpu
 			return Window{}, err
 		}
 	}
-	if err := insertVersion(ctx, c, id, w, files, textOf(pagesOf(files))); err != nil {
+	text, err := textOf(files, s.pagesFrom(""))
+	if err != nil {
+		return Window{}, err
+	}
+	if err := insertVersion(ctx, c, id, w, files, text); err != nil {
 		return Window{}, err
 	}
 	if err := setTags(ctx, c.Tx, id, w.Tags); err != nil {
@@ -472,7 +481,7 @@ func (s *Service) publish(ctx context.Context, c *operation.Call, in PublishInpu
 	}
 	c.Log(w.Room+"/"+w.Name, detail)
 
-	if err := s.writeVersion(id, w.Version, 0, files); err != nil {
+	if err := s.writeVersion(ctx, id, w.Version, 0, files); err != nil {
 		return Window{}, err
 	}
 	return w, nil
@@ -577,11 +586,11 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 	w.Previous, w.Version = from, max(w.Version, w.Previous)+1
 	w.Size, w.FileCount, w.UpdatedAt = v.size, len(v.files), c.Now
 	now := store.FormatTime(c.Now)
-	pages := pagesOf(v.files)
-	if err := readKept(s.Dir(w.id, from), pages); err != nil {
+	text, err := textOf(v.files, s.pagesFrom(s.Dir(w.id, from)))
+	if err != nil {
 		return Window{}, err
 	}
-	if err := insertVersion(ctx, c, w.id, w.Window, v.files, textOf(pages)); err != nil {
+	if err := insertVersion(ctx, c, w.id, w.Window, v.files, text); err != nil {
 		return Window{}, err
 	}
 	if _, err := c.Tx.ExecContext(ctx, "DELETE FROM window_versions WHERE window_id = ? AND number = ?", w.id, dropped); err != nil {
@@ -612,7 +621,7 @@ func (s *Service) update(ctx context.Context, c *operation.Call, in UpdateInput)
 		return Window{}, err
 	}
 	c.OnFailure(func() { os.RemoveAll(dir) })
-	if err := s.writeVersion(w.id, w.Version, from, v.files); err != nil {
+	if err := s.writeVersion(ctx, w.id, w.Version, from, v.files); err != nil {
 		return Window{}, err
 	}
 	if dropped != 0 {
@@ -928,6 +937,7 @@ type FileInfo struct {
 	Encoding string `json:"encoding,omitempty" jsonschema:"utf-8 or base64"`
 	Library  bool   `json:"library,omitempty" jsonschema:"the file comes from the library of a Room: its content is not given, and edits do not change it"`
 	FromFile string `json:"from_file,omitempty" jsonschema:"for a file of a library that you read, its reference, as from_file takes it; absent once it is deleted there"`
+	Outdated bool   `json:"outdated,omitempty" jsonschema:"given with from_file: the file was replaced in its library since, and placing it again shows the new one"`
 }
 
 func (s *Service) get(ctx context.Context, c *operation.Call, in GetInput) (Detail, error) {

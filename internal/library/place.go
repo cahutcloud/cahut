@@ -1,6 +1,7 @@
 package library
 
 import (
+	"context"
 	"errors"
 	"io"
 	"io/fs"
@@ -8,25 +9,20 @@ import (
 	"path/filepath"
 
 	"cahut.cloud/internal/disk"
-	"cahut.cloud/internal/operation"
 )
 
 // hardLink makes newname a hard link to oldname. Tests replace it.
 var hardLink = os.Link
 
-// errContentLost refuses to place a content that is not whole on the disk,
-// as a power cut may leave it: see content.go.
-var errContentLost = operation.NotFoundf("the server does not hold what this file was any more: ask the user to send it again")
-
 // Place puts what the content uid holds at dst, where nothing is yet, for a
 // version of a Window. It is a hard link, which costs the disk nothing, or
-// a copy where the disk has none, as long as there is room for it. size is
-// what the content weighs, as its row says.
+// a copy where the disk has none, as long as there is room for it, and
+// until ctx is done. size is what the content weighs, as its row says.
 //
 // The end of an upload cuts the file of a content to its size after its call
 // has succeeded, or never when Cahut stops in between. A file still longer
 // than size is copied up to there, so that no Window serves what was to go.
-func (s *Service) Place(uid string, size int64, dst string) error {
+func (s *Service) Place(ctx context.Context, uid string, size int64, dst string) error {
 	from, err := os.Open(s.path(uid))
 	if errors.Is(err, fs.ErrNotExist) {
 		return errContentLost
@@ -52,9 +48,24 @@ func (s *Service) Place(uid string, size int64, dst string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.CopyN(to, from, size); err != nil {
+	if _, err := io.CopyN(to, &boundReader{ctx: ctx, r: from}, size); err != nil {
 		to.Close()
 		return err
 	}
 	return to.Close()
+}
+
+// Head returns the first n bytes of what the content uid holds, or all of it
+// when it holds fewer: the search of Windows reads the pages of a library so,
+// for a content may weigh far more than the memory of a server.
+func (s *Service) Head(uid string, n int64) ([]byte, error) {
+	f, err := os.Open(s.path(uid))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errContentLost
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, n))
 }

@@ -23,6 +23,10 @@ var (
 		"no file {file}: list_files gives the names of the files of a Room")
 	errFileChanged = operation.NewRefusalOf[NamedFile]("file_changed", operation.ErrInvalid,
 		"file {file} changed since the changed_at given: look at it again with list_files")
+	// errContentLost refuses a content that is not whole on the disk, as a
+	// power cut may leave it: see content.go.
+	errContentLost = operation.NewRefusal("content_lost", operation.ErrNotFound,
+		"the server does not hold what this file was any more: ask the user to send it again")
 	errFileNameTaken = operation.NewRefusalOf[TakenName]("file_name_taken", operation.ErrInvalid,
 		"name {name} is taken in the library of the Room {room}: choose another")
 )
