@@ -5,7 +5,7 @@
 // sentence in both languages here, or the build fails. See
 // docs/adr/0037-refusals-with-a-code-for-the-console.md.
 import type { Refusals } from "./api.gen";
-import { de, locale, plural, words } from "./i18n";
+import { bytes, de, locale, plural, words } from "./i18n";
 
 /** A sentence for each code: a string, or a function of its values. */
 type Sentences = { [C in keyof Refusals]: Refusals[C] extends null ? string : (v: Refusals[C]) => string };
@@ -39,6 +39,36 @@ function field(link: string): string {
 	return french ? fields.inFrench(name) : name;
 }
 
+// What a refusal of the limits of the disk tells its reader to do: what to
+// delete, for a skill or for anything else, then who gives a higher limit.
+const disk = words({
+	en: {
+		room: (remedy: string) =>
+			`delete ${remedy === "skills" ? "a skill, or files" : "files"} that no Window shows, delete Windows in the trash for good, or`,
+		ask: (who: string): string =>
+			who === "self"
+				? "raise the limit"
+				: who === "server"
+					? "ask the administrators of the server for a higher limit"
+					: "ask an administrator of the Cahut about a higher limit",
+	},
+	fr: {
+		room: (remedy) =>
+			`supprimez ${remedy === "skills" ? "un skill, ou des fichiers" : "des fichiers"} qu'aucune Window ne montre, supprimez définitivement des Windows de la corbeille, ou`,
+		ask: (who) =>
+			who === "self"
+				? "relevez la limite"
+				: who === "server"
+					? "demandez une limite plus haute aux administrateurs du serveur"
+					: "demandez une limite plus haute à un administrateur de la Cahut",
+	},
+});
+
+/** What to do about a refusal of the limits of the disk. */
+function makeRoom(v: { remedy: string; ask: string }): string {
+	return `${disk.room(v.remedy)} ${disk.ask(v.ask)}`;
+}
+
 /** The day and the time of an instant that the server gives, as people read it. */
 function when(at: string): string {
 	return new Date(at).toLocaleString(locale, { dateStyle: "long", timeStyle: "short" });
@@ -54,6 +84,10 @@ const said = words<Sentences>({
 				? `You are the only owner of the Room ${v.rooms}, which has other members: give it another owner, or delete it, first.`
 				: `You are the only owner of ${plural(v.count, "Room", "Rooms")} that have other members (${v.rooms}): give each another owner, or delete it, first.`,
 		activation_link_gone: "This activation link is unknown, used or expired: ask an administrator of the Cahut for a new one.",
+		cahut_disk_limit: (v) =>
+			`This Cahut keeps ${bytes(v.used)}, and ${bytes(v.added)} more would take it past its limit of ${bytes(v.limit)}: ${makeRoom(v)}.`,
+		cahut_disk_no_room: (v) =>
+			`This Cahut has no room for ${bytes(v.added)} more, under the limit that the administrators of its server set: ${makeRoom(v)}.`,
 		cahut_needs_an_admin: "The Cahut needs an administrator: make another person one first.",
 		cahut_not_on_server: (v) => `This server holds no Cahut at ${v.domain}: it may have moved to another domain.`,
 		cahut_suspended:
@@ -108,9 +142,13 @@ const said = words<Sentences>({
 		no_mail: "This Cahut sends no e-mail: an administrator of the Cahut sets its relay first, on the page E-mail of the console.",
 		no_mail_to_invite: "This Cahut sends no e-mail: give them the address of the Window yourself, with its Key if it has one.",
 		no_password_link: "This Cahut sends no e-mail: an administrator of the Cahut can give you a new link.",
-		not_in_room: (v) => `You are not in the Room ${v.room}: only its members have access to it.`,
+		not_in_room: (v) => `You are not in the Room ${v.room}: only its members have access to it, and the owners of a team Room can add you.`,
 		password_too_long: (v) => `The password has ${plural(v.length, "character", "characters")}: use at most ${v.limit}.`,
 		password_too_short: (v) => `The password has ${plural(v.length, "character", "characters")}: use at least ${v.limit}.`,
+		person_disk_limit: (v) =>
+			v.person === ""
+				? `Your Windows and your files keep ${bytes(v.used)}, and ${bytes(v.added)} more would take them past your limit of ${bytes(v.limit)}: ${makeRoom(v)}.`
+				: `The Windows and the files of ${v.person} keep ${bytes(v.used)}, and ${bytes(v.added)} more would take them past the limit of each person, ${bytes(v.limit)}: ${makeRoom(v)}.`,
 		room_name_invalid: (v) =>
 			`"${v.name}" cannot be the name of a Room: use 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or a digit.`,
 		room_name_reserved: (v) => `The name "${v.name}" is reserved: it names a page of every Cahut.`,
@@ -191,6 +229,10 @@ const said = words<Sentences>({
 				: `Vous êtes la seule personne propriétaire de ${plural(v.count, "Room", "Rooms")} qui ont d'autres membres (${v.rooms}) : donnez d'abord à chacune une autre personne propriétaire, ou supprimez-la.`,
 		activation_link_gone:
 			"Ce lien d'activation est inconnu, déjà utilisé ou expiré : demandez-en un nouveau à un administrateur de la Cahut.",
+		cahut_disk_limit: (v) =>
+			`Cette Cahut occupe ${bytes(v.used)}, et y ajouter ${bytes(v.added)} dépasserait sa limite de ${bytes(v.limit)} : ${makeRoom(v)}.`,
+		cahut_disk_no_room: (v) =>
+			`Cette Cahut n'a pas la place pour ${bytes(v.added)} de plus, sous la limite fixée par les administrateurs de son serveur : ${makeRoom(v)}.`,
 		cahut_needs_an_admin: "La Cahut a besoin d'un administrateur : faites d'abord d'une autre personne un administrateur.",
 		cahut_not_on_server: (v) => `Ce serveur ne tient aucune Cahut à ${v.domain} : elle a peut-être changé de domaine.`,
 		cahut_suspended:
@@ -248,9 +290,13 @@ const said = words<Sentences>({
 		no_mail: "Cette Cahut n'envoie pas d'e-mail : un administrateur de la Cahut doit d'abord régler son relais, sur la page E-mail de la console.",
 		no_mail_to_invite: "Cette Cahut n'envoie pas d'e-mail : donnez vous-même l'adresse de la Window, avec sa Key si elle en a une.",
 		no_password_link: "Cette Cahut n'envoie pas d'e-mail : un administrateur de la Cahut peut vous donner un nouveau lien.",
-		not_in_room: (v) => `Vous n'êtes pas dans la Room ${v.room} : seuls ses membres y ont accès.`,
+		not_in_room: (v) => `Vous n'êtes pas dans la Room ${v.room} : seuls ses membres y ont accès, et les propriétaires d'une Room d'équipe peuvent vous y ajouter.`,
 		password_too_long: (v) => `Le mot de passe a ${plural(v.length, "caractère", "caractères")} : utilisez-en ${v.limit} au plus.`,
 		password_too_short: (v) => `Le mot de passe a ${plural(v.length, "caractère", "caractères")} : utilisez-en au moins ${v.limit}.`,
+		person_disk_limit: (v) =>
+			v.person === ""
+				? `Vos Windows et vos fichiers occupent ${bytes(v.used)}, et y ajouter ${bytes(v.added)} dépasserait votre limite de ${bytes(v.limit)} : ${makeRoom(v)}.`
+				: `Les Windows et les fichiers ${de(v.person)} occupent ${bytes(v.used)}, et y ajouter ${bytes(v.added)} dépasserait la limite de chaque personne, ${bytes(v.limit)} : ${makeRoom(v)}.`,
 		room_name_invalid: (v) =>
 			`« ${v.name} » ne peut pas être le nom d'une Room : utilisez de 1 à 63 lettres minuscules, chiffres et tirets, en commençant et en finissant par une lettre ou un chiffre.`,
 		room_name_reserved: (v) => `Le nom « ${v.name} » est réservé : il nomme une page de chaque Cahut.`,

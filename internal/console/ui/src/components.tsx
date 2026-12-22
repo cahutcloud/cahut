@@ -31,7 +31,7 @@ import { href, Link, navigate } from "./router";
 import { ShareMenu } from "./share";
 import type { Theme } from "./theme";
 
-export { plural } from "./i18n";
+export { bytes, plural } from "./i18n";
 
 const t = words({
 	en: {
@@ -77,10 +77,6 @@ const t = words({
 		minutesAgo: (n: number) => `${n} min ago`,
 		hoursAgo: (n: number) => `${n} h ago`,
 		yesterday: "Yesterday",
-		bytes: "bytes",
-		kb: "KB",
-		mb: "MB",
-		gb: "GB",
 		language: "Language",
 		legalPages: "Legal pages",
 		legalNotice: "Legal notice",
@@ -134,10 +130,6 @@ const t = words({
 		minutesAgo: (n) => `il y a ${n} min`,
 		hoursAgo: (n) => `il y a ${n} h`,
 		yesterday: "Hier",
-		bytes: "octets",
-		kb: "ko",
-		mb: "Mo",
-		gb: "Go",
 		language: "Langue",
 		legalPages: "Pages légales",
 		legalNotice: "Mentions légales",
@@ -1002,16 +994,6 @@ export function ago(at: string): string {
 export function agoInText(at: string): string {
 	const said = ago(at);
 	return lang === "fr" && /^\d/.test(said) ? `le ${said}` : said.toLowerCase();
-}
-
-/** Says a size in bytes, as in "12 KB", "3.4 MB" or "10 GB", in units of 1000 bytes. */
-export function bytes(n: number): string {
-	const size = (v: number, unit: string, digits = 0, fixed = false) =>
-		`${v.toLocaleString(locale, { minimumFractionDigits: fixed ? digits : 0, maximumFractionDigits: digits })}${lang === "fr" ? "\u00a0" : " "}${unit}`;
-	if (n < 1000) return size(n, t.bytes);
-	if (n < 1000 * 1000) return size(Math.round(n / 1000), t.kb);
-	if (n < 1000 * 1000 * 1000) return size(n / 1000 / 1000, t.mb, 1, true);
-	return size(n / 1000 / 1000 / 1000, t.gb, 1);
 }
 
 /** The origin of a Cahut of this server: each has its own, on the same port of its own domain. */

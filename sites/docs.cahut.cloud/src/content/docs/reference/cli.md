@@ -188,7 +188,7 @@ cahut settings set [--data DIR] [--domain DOMAIN] [--kind KIND] [--people N] [--
 | `--data string` | `/var/lib/cahut` | directory of the server's data, which holds its Cahuts (env CAHUT_DATA) |
 | `--data-per-window SIZE` |  | the data of each Window may hold SIZE, such as 20MB, its copies apart; none leaves it at 100 MiB |
 | `--disk SIZE` |  | the Cahut may keep SIZE, such as 10GB or 500MB, in units of 1000 bytes; none lifts the limit |
-| `--disk-per-person SIZE` |  | in an individual Cahut, the Windows of each person may keep SIZE; none lifts the limit |
+| `--disk-per-person SIZE` |  | in an individual Cahut, the Windows, the files and the skills of each person may keep SIZE; none lifts the limit |
 | `--domain string` |  | the Cahut to act in, by its domain; optional when the server holds a single Cahut |
 | `--kind string` |  | collaborative or individual; the kind stays when left out |
 | `--people N` |  | the Cahut may have N people, administrators included, and disabled people do not count; none lifts the limit |

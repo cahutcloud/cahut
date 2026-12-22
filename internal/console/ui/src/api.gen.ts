@@ -267,9 +267,31 @@ export interface ByAuthor {
   author: string;
 }
 
+export interface CahutDisk {
+  /** what the Cahut keeps, in bytes */
+  used: number;
+  /** what the call would add, in bytes */
+  added: number;
+  /** the limit, in bytes */
+  limit: number;
+  /** what to delete to make room: files, or skills */
+  remedy: string;
+  /** who raises the limit, or asks for it: self, server or cahut */
+  ask: string;
+}
+
 export interface CahutDomain {
   /** the domain, as the console of the server named it */
   domain: string;
+}
+
+export interface CahutNoRoom {
+  /** what the call would add, in bytes */
+  added: number;
+  /** what to delete to make room: files, or skills */
+  remedy: string;
+  /** who raises the limit, or asks for it: self, server or cahut */
+  ask: string;
 }
 
 export interface CancelInput {
@@ -1277,6 +1299,21 @@ export interface Person {
   role: string;
   /** how many Windows of the Room they keep for themselves, which open to the Room if they leave it; given to them, to the owners of the Room and to the administrators */
   kept?: number;
+}
+
+export interface PersonDisk {
+  /** the handle of the person whose limit it is, empty for the one who calls */
+  person: string;
+  /** what they keep, in bytes */
+  used: number;
+  /** what the call would add, in bytes */
+  added: number;
+  /** the limit of each person, in bytes */
+  limit: number;
+  /** what to delete to make room: files, or skills */
+  remedy: string;
+  /** who raises the limit, or asks for it: self, server or cahut */
+  ask: string;
 }
 
 export interface PersonUsage {
@@ -2667,6 +2704,10 @@ export interface Refusals {
   account_rooms_shared: SharedRooms;
   /** this activation link is unknown, used or expired: ask an administrator of the Cahut for a new one */
   activation_link_gone: null;
+  /** this Cahut keeps {used}, and {added} more would take it past its limit of {limit}, set by the administrators of its server: {remedy}, or {ask} */
+  cahut_disk_limit: CahutDisk;
+  /** this Cahut has no room for {added} more, under the limit that the administrators of its server set: {remedy}, or {ask} */
+  cahut_disk_no_room: CahutNoRoom;
   /** the Cahut needs an administrator: make another person one first */
   cahut_needs_an_admin: null;
   /** no Cahut at {domain} on this server: list_domains gives them */
@@ -2751,12 +2792,14 @@ export interface Refusals {
   no_mail_to_invite: null;
   /** this Cahut sends no e-mail: an administrator of the Cahut can give you a new link */
   no_password_link: null;
-  /** you are not in the Room {room}: only its members have access to it */
+  /** you are not in the Room {room}: only its members have access to it, and the owners of a team Room can add you */
   not_in_room: OtherRoom;
   /** the password has {length} characters: use at most {limit} */
   password_too_long: Length;
   /** the password has {length} characters: use at least {limit} */
   password_too_short: Length;
+  /** {person} {used}, and {added} more would take them past the limit of each person in this Cahut, {limit}: {remedy}, or {ask} */
+  person_disk_limit: PersonDisk;
   /** report {report} is decided already: list_reports gives those that wait */
   report_decided: ReportRef;
   /** the note holds more than {limit} characters: keep it shorter */

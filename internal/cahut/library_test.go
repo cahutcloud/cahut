@@ -220,6 +220,7 @@ func TestDiskCountsUploads(t *testing.T) {
 	_, err := l.start(olivier, "", "two.mov", 500*mb, "")
 	l.refused(err, "this Cahut keeps 600 MB, and 500 MB more would take it past its limit of 1 GB, set by the administrators of its server: "+
 		"delete files that no Window shows, or purge Windows from the trash, or ask")
+	l.says(err, "cahut_disk_limit", `{"used":600000000,"added":500000000,"limit":1000000000,"remedy":"files","ask":"server"}`)
 	l.set(settings.Limits{Disk: n(600 * mb)})
 	l.refused(l.publish(olivier, "", "Notes", 10), "keeps 600 MB, and 10 bytes more")
 
@@ -228,6 +229,7 @@ func TestDiskCountsUploads(t *testing.T) {
 	l.set(settings.Limits{Disk: n(400 * mb)})
 	_, err = l.finish(upload)
 	l.refused(err, "this Cahut keeps 100 MB, and 500 MB more would take it past its limit of 400 MB")
+	l.says(err, "cahut_disk_limit", `{"used":100000000,"added":500000000,"limit":400000000,"remedy":"files","ask":"cahut"}`)
 	if got := l.list(olivier, ""); got.Total != 1 {
 		t.Errorf("after a refused upload, the library holds %+v", got)
 	}
@@ -253,7 +255,7 @@ func TestDiskCountsUploads(t *testing.T) {
 
 func TestStalledUploadsGiveWay(t *testing.T) {
 	l := openLibraries(t)
-	olivier, alice := l.person("olivier", true), l.person("alice", false)
+	olivier, alice, bob := l.person("olivier", true), l.person("alice", false), l.person("bob", false)
 	if _, err := l.setKind(settings.Individual, settings.Limits{DiskPerPerson: n(1000 * mb)}); err != nil {
 		t.Fatal(err)
 	}
@@ -274,6 +276,7 @@ func TestStalledUploadsGiveWay(t *testing.T) {
 	l.arrive(first, 100*mb, 9*time.Minute)
 	_, err := l.start(alice, "", "two.mov", 500*mb, "")
 	l.refused(err, refusal)
+	l.says(err, "person_disk_limit", `{"person":"","used":600000000,"added":500000000,"limit":1000000000,"remedy":"files","ask":"cahut"}`)
 	// One that is silent gives it to an upload of the same person, and to
 	// no other, nor to one that has room beside it.
 	l.arrive(first, 100*mb, 11*time.Minute)
@@ -321,6 +324,10 @@ func TestStalledUploadsGiveWay(t *testing.T) {
 	}
 	_, err = l.start(olivier, "", "theirs.mov", 1*mb, "")
 	l.refused(err, "this Cahut keeps 2 GB")
+	// A member learns no count of the whole Cahut, not even in the values.
+	_, err = l.start(bob, "", "theirs.mov", 1*mb, "")
+	l.refused(err, "this Cahut has no room for 1 MB more, under the limit that the administrators of its server set: delete files")
+	l.says(err, "cahut_disk_no_room", `{"added":1000000,"remedy":"files","ask":"cahut"}`)
 	if !underWay(newer) {
 		t.Error("an upload gave way to one of another person")
 	}

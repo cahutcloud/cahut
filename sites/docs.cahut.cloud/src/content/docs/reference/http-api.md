@@ -73,6 +73,8 @@ A refusal that people meet in the console gives its code too, which never change
 | `account_handle_mismatch` |  | This is not your handle: type it as you sign in with it |
 | `account_rooms_shared` | `rooms`, `count` | Other people are members of {count} of the Rooms that you alone own, {rooms}: make another person an owner of each, or delete it, first |
 | `activation_link_gone` |  | This activation link is unknown, used or expired: ask an administrator of the Cahut for a new one |
+| `cahut_disk_limit` | `used`, `added`, `limit`, `remedy`, `ask` | This Cahut keeps {used}, and {added} more would take it past its limit of {limit}, set by the administrators of its server: {remedy}, or {ask} |
+| `cahut_disk_no_room` | `added`, `remedy`, `ask` | This Cahut has no room for {added} more, under the limit that the administrators of its server set: {remedy}, or {ask} |
 | `cahut_needs_an_admin` |  | The Cahut needs an administrator: make another person one first |
 | `cahut_not_on_server` | `domain` | No Cahut at {domain} on this server: list_domains gives them |
 | `cahut_suspended` |  | This Cahut is suspended by the administrators of its server: it keeps everything it holds, and nothing in it can be read or changed until they resume it. Ask the administrators of the Cahut, or, for an AI, tell the person you act for |
@@ -115,9 +117,10 @@ A refusal that people meet in the console gives its code too, which never change
 | `no_mail` |  | This Cahut sends no e-mail: an administrator of the Cahut sets its relay first, on the page E-mail of the console |
 | `no_mail_to_invite` |  | This Cahut sends no e-mail: give them the address of the Window yourself, with its Key if it has one |
 | `no_password_link` |  | This Cahut sends no e-mail: an administrator of the Cahut can give you a new link |
-| `not_in_room` | `room` | You are not in the Room {room}: only its members have access to it |
+| `not_in_room` | `room` | You are not in the Room {room}: only its members have access to it, and the owners of a team Room can add you |
 | `password_too_long` | `length`, `limit` | The password has {length} characters: use at most {limit} |
 | `password_too_short` | `length`, `limit` | The password has {length} characters: use at least {limit} |
+| `person_disk_limit` | `person`, `used`, `added`, `limit`, `remedy`, `ask` | {person} {used}, and {added} more would take them past the limit of each person in this Cahut, {limit}: {remedy}, or {ask} |
 | `report_decided` | `report` | Report {report} is decided already: list_reports gives those that wait |
 | `report_note_too_long` | `limit` | The note holds more than {limit} characters: keep it shorter |
 | `room_name_invalid` | `name` | Name {name}: use 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or a digit |
