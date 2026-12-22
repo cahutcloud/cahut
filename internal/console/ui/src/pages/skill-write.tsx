@@ -342,7 +342,7 @@ function Editor(props: { scope: string; name?: string; skill?: Skill; taken?: st
 						</ul>
 					)}
 					<div>
-						<label class="c-btn c-btn--secondary c-btn--sm skill-add">
+						<label class="c-btn c-btn--secondary c-btn--sm pick">
 							<FilePlus class="i" size={14} aria-hidden="true" />
 							{t.add}
 							<input
@@ -418,7 +418,7 @@ function Import({ scope }: { scope: string }) {
 						{t.zip}
 					</span>
 					<div class="actions">
-						<label class="c-btn c-btn--secondary c-btn--sm skill-add">
+						<label class="c-btn c-btn--secondary c-btn--sm pick">
 							<FileArchive class="i" size={14} aria-hidden="true" />
 							{t.chooseZip}
 							<input

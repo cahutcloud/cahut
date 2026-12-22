@@ -4,7 +4,7 @@
 // and a dialog for each change.
 import { ArrowUpRight, Check, ChevronRight, Copy, House, Link2, Plus, Settings, Trash2, Undo2 } from "lucide-preact";
 import type { ComponentChildren } from "preact";
-import { useId, useState } from "preact/hooks";
+import { useEffect, useId, useState } from "preact/hooks";
 import { ApiError, explain } from "../api";
 import type { Person, Room, RoomDetail, Window } from "../api.gen";
 import {
@@ -28,7 +28,7 @@ import { useConsole } from "../context";
 import { de, words } from "../i18n";
 import { useLoad } from "../load";
 import { Pictogram, type PictogramName } from "../pictograms";
-import { Link, navigate } from "../router";
+import { Link, navigate, useQuery } from "../router";
 
 const t = words({
 	en: {
@@ -78,6 +78,8 @@ const t = words({
 		trash: "Trash",
 		trashedSince: (ago: string) => `In the trash since ${ago}`,
 		restore: "Restore",
+		pages: (title: string) => `Pages of ${title}`,
+		files: "Files",
 		people: "People",
 		personColumn: "Person",
 		roleColumn: "Role",
@@ -197,6 +199,8 @@ const t = words({
 		trash: "Corbeille",
 		trashedSince: (ago) => `Mise à la corbeille ${ago}`,
 		restore: "Restaurer",
+		pages: (title) => `Pages ${de(title)}`,
+		files: "Fichiers",
 		people: "Personnes",
 		personColumn: "Personne",
 		roleColumn: "Rôle",
@@ -273,6 +277,29 @@ const t = words({
 export function roomPictogram(r: Pick<Room, "kind">, individual: boolean): PictogramName {
 	if (r.kind === "personal") return "roomPersonal";
 	return individual ? "room" : "roomTeam";
+}
+
+/** What a Room is, in the label over its title. */
+export function kindOfRoom(r: Pick<Room, "kind">, individual: boolean): string {
+	if (r.kind === "personal") return t.personalRoom;
+	return individual ? t.room : t.teamRoom;
+}
+
+/** The pages of a Room: its Windows, its files and, in a team Room, its people, who are at the foot of its Windows. */
+export function RoomTabs({ room, current }: { room: RoomDetail; current: "windows" | "files" }) {
+	const { individual } = useConsole();
+	const tab = (to: string, name: string, here = false) => (
+		<Link class="c-tab" href={to} aria-current={here ? "page" : undefined}>
+			{name}
+		</Link>
+	);
+	return (
+		<nav class="c-tabs room-tabs" aria-label={t.pages(room.title)}>
+			{tab(`/rooms/${room.name}`, "Windows", current === "windows")}
+			{tab(`/files/${room.name}`, t.files, current === "files")}
+			{room.kind === "team" && !individual && tab(`/rooms/${room.name}?people`, t.people)}
+		</nav>
+	);
 }
 
 /** Rooms as cards, each a link to its page. */
@@ -400,6 +427,14 @@ export function RoomPage({ name }: { name: string }) {
 	const [leaveError, setLeaveError] = useState("");
 	// The tag whose Windows the page shows alone, if any.
 	const [tag, setTag] = useState("");
+	// The link to the people of the Room goes down to them, once the Windows
+	// over them are there.
+	const toPeople = useQuery().has("people") && room.data !== undefined && (windows.data !== undefined || windows.error !== undefined);
+	useEffect(() => {
+		if (!toPeople) return;
+		scrollToPeople();
+		navigate(`/rooms/${name}`, true); // the same link works again
+	}, [toPeople]);
 	if (room.error) return <Failure message={room.error} />;
 	if (!room.data) return null;
 	const r = room.data;
@@ -430,9 +465,10 @@ export function RoomPage({ name }: { name: string }) {
 			<RoomHead
 				room={r}
 				windows={list}
-				onPeople={team && members ? () => document.getElementById("people")?.scrollIntoView({ behavior: "smooth" }) : undefined}
+				onPeople={team && members ? scrollToPeople : undefined}
 				onManage={manage || home || leave || describe ? () => setDialog("manage") : undefined}
 			/>
+			<RoomTabs room={r} current="windows" />
 			<section class="room-section">
 				<div class="room-section__head">
 					<h2 class="c-h4">
@@ -511,11 +547,15 @@ export function RoomPage({ name }: { name: string }) {
 	);
 }
 
+function scrollToPeople(): void {
+	document.getElementById("people")?.scrollIntoView({ behavior: "smooth" });
+}
+
 /** The head of a Room: what it is, its address and what that shows, who is in it, and its two actions. */
 function RoomHead(props: { room: RoomDetail; windows?: Window[]; onPeople?: () => void; onManage?: () => void }) {
 	const { individual } = useConsole();
 	const r = props.room;
-	const label = r.kind === "personal" ? t.personalRoom : individual ? t.room : t.teamRoom;
+	const label = kindOfRoom(r, individual);
 	const role = r.role === "owner" ? t.youOwn : r.role === "member" ? t.youMember : t.youOutside;
 	const shown = r.home ? (props.windows?.find((w) => w.name === r.home)?.title ?? r.home) : null;
 	const people = plural(r.people.length, t.person, t.persons);
@@ -720,7 +760,7 @@ function ManageRoom(props: {
 	const api = useConsole();
 	const { individual } = api;
 	const r = props.room;
-	const label = r.kind === "personal" ? t.personalRoom : individual ? t.room : t.teamRoom;
+	const label = kindOfRoom(r, individual);
 	return (
 		<Dialog
 			title={r.title}

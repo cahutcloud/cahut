@@ -11,6 +11,7 @@ import { Account } from "./pages/account";
 import { Activate } from "./pages/activate";
 import { ConfirmEmail } from "./pages/confirm-email";
 import { Consent } from "./pages/consent";
+import { FilesPage } from "./pages/files";
 import { Invitation } from "./pages/invitation";
 import { KnockPage, Knocks } from "./pages/knocks";
 import { Moderation } from "./pages/moderation";
@@ -329,6 +330,8 @@ function Page({ path, onSignOut, onDeleted }: { path: string; onSignOut: () => v
 	if (room) return <RoomPage name={room[1]} />;
 	const win = path.match(/^\/rooms\/([a-z0-9-]+)\/([a-z0-9-]+)\/?$/);
 	if (win) return <WindowPage key={path} room={win[1]} name={win[2]} />;
+	const files = path.match(/^\/files\/([a-z0-9-]+)\/?$/);
+	if (files) return <FilesPage key={path} room={files[1]} />;
 	const writing = path.match(/^\/skills\/(new|import)\/(cahut|personal)\/?$/);
 	if (writing?.[1] === "new") return <SkillWritePage key={path} scope={writing[2]} />;
 	if (writing) return <SkillImportPage key={path} scope={writing[2]} />;
