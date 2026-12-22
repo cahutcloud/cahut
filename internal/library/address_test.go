@@ -1,6 +1,9 @@
 package library
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"slices"
 	"strings"
@@ -28,7 +31,20 @@ func TestAddressIsSigned(t *testing.T) {
 			}
 		}
 	}
+	// The key signs the upload links too: what it signs for anything else
+	// opens no file, were its bytes the same.
+	unnamed, err := base64.RawURLEncoding.DecodeString(signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := hmac.New(sha256.New, key)
+	h.Write(unnamed[:addressSize])
+	h.Write([]byte("photo.jpg"))
+	copy(unnamed[addressSize:], h.Sum(nil))
 	for name, open := range map[string]func() (Address, bool){
+		"another purpose": func() (Address, bool) {
+			return VerifyAddress(key, base64.RawURLEncoding.EncodeToString(unnamed), "photo.jpg", now)
+		},
 		"another key":    func() (Address, bool) { return VerifyAddress([]byte("another"), signed, "photo.jpg", now) },
 		"another name":   func() (Address, bool) { return VerifyAddress(key, signed, "photo.png", now) },
 		"after its end":  func() (Address, bool) { return VerifyAddress(key, signed, "photo.jpg", now.Add(time.Hour)) },

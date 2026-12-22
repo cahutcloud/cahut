@@ -78,7 +78,13 @@ func (s *Service) makePlace(ctx context.Context, c *operation.Call, roomID, user
 	// A search, since a person may have thousands of them, and each look at
 	// the limits adds up what the whole Cahut keeps.
 	all := slices.Concat(gone, others)
-	more := sort.Search(len(others)+1, func(n int) bool { return fits(all[:len(gone)+n]) == nil })
+	more := sort.Search(len(others)+1, func(n int) bool {
+		err := fits(all[:len(gone)+n])
+		if err != nil && refusal == nil {
+			refusal = err // the file fitted above, before the disk filled
+		}
+		return err == nil
+	})
 	if more > len(others) {
 		return refusal
 	}

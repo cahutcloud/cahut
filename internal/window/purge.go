@@ -110,7 +110,7 @@ func (s *Service) deleteRoom(ctx context.Context, c *operation.Call, in DeleteRo
 	if err := s.files.Collect(ctx, c); err != nil {
 		return DeletedRoom{}, err
 	}
-	c.Log(a.Name, fmt.Sprintf("%q, %d Windows, %d files", a.Title, len(ids), files))
+	c.Log(a.Name, fmt.Sprintf("%q, %s", a.Title, held(len(ids), files)))
 	c.AfterCommit(func() {
 		for _, id := range ids {
 			s.remove(id)
@@ -186,7 +186,15 @@ func (s *Service) deleteUser(ctx context.Context, c *operation.Call, in account.
 // erased is what the Logbook, and the Knock of an AI, say of a person who
 // goes: numbers, and the name of no file.
 func erased(d DeletedUser) string {
-	return fmt.Sprintf("%q, Rooms %s, %d Windows, %d files", d.Name, strings.Join(d.Rooms, " "), d.Windows, d.Files)
+	return fmt.Sprintf("%q, Rooms %s, %s", d.Name, strings.Join(d.Rooms, " "), held(d.Windows, d.Files))
+}
+
+// held says how many Windows and files a deletion takes, at the end of what
+// the Logbook and the Knock say of it. The console reads the two numbers
+// there to say the Knock in its language: keep this text in step with the
+// function of the same name in internal/console/ui/src/pages/knocks.tsx.
+func held(windows, files int) string {
+	return fmt.Sprintf("%d Windows, %d files", windows, files)
 }
 
 // erase deletes the person u, and the Rooms rooms with their Windows, those

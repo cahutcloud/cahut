@@ -2,10 +2,8 @@ package library
 
 import (
 	"context"
-	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
@@ -16,6 +14,7 @@ import (
 	"time"
 
 	"cahut.cloud/internal/account"
+	"cahut.cloud/internal/credential"
 	"cahut.cloud/internal/operation"
 	"cahut.cloud/internal/store"
 )
@@ -52,14 +51,16 @@ type Address struct {
 
 const (
 	addressSize = 8 + 1 + 8 + 8
-	macSize     = 16
+	// addressPurpose keeps what the key of the library signs for anything
+	// else, such as an upload link, from opening a file.
+	addressPurpose = "file"
 )
 
 // Sign returns the capability and its signature, in base64url. The
 // signature covers the name that ends the address too: whoever holds an
 // address does not make one that names another file.
 func (a Address) Sign(key []byte, name string) string {
-	b := make([]byte, 0, addressSize+macSize)
+	b := make([]byte, 0, addressSize)
 	b = binary.BigEndian.AppendUint64(b, uint64(a.Content)) //nolint:gosec // ids and times are positive
 	if a.Thumbnail {
 		b = append(b, 1)
@@ -68,23 +69,14 @@ func (a Address) Sign(key []byte, name string) string {
 	}
 	b = binary.BigEndian.AppendUint64(b, uint64(a.Session)) //nolint:gosec // ids and times are positive
 	b = binary.BigEndian.AppendUint64(b, uint64(a.Expires)) //nolint:gosec // ids and times are positive
-	return base64.RawURLEncoding.EncodeToString(append(b, addressMAC(key, b, name)...))
+	return credential.SignCapability(key, addressPurpose, b, name)
 }
 
 // VerifyAddress returns the capability that s signs with key for an address
 // that ends with name, when the signature holds and it has not expired.
 func VerifyAddress(key []byte, s, name string, now time.Time) (Address, bool) {
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil || len(b) != addressSize+macSize {
-		return Address{}, false
-	}
-	// The decoder skips the ends of lines and the bits left over at the end:
-	// an address has one writing, and any other is a changed one.
-	if base64.RawURLEncoding.EncodeToString(b) != s {
-		return Address{}, false
-	}
-	data, sig := b[:addressSize], b[addressSize:]
-	if !hmac.Equal(sig, addressMAC(key, data, name)) {
+	data, ok := credential.VerifyCapability(key, addressPurpose, s, addressSize, name)
+	if !ok {
 		return Address{}, false
 	}
 	a := Address{
@@ -94,14 +86,6 @@ func VerifyAddress(key []byte, s, name string, now time.Time) (Address, bool) {
 		Expires:   int64(binary.BigEndian.Uint64(data[17:25])), //nolint:gosec // signed by this Cahut
 	}
 	return a, now.Unix() < a.Expires
-}
-
-// addressMAC signs data, whose size never changes, then name.
-func addressMAC(key, data []byte, name string) []byte {
-	h := hmac.New(sha256.New, key)
-	h.Write(data)
-	h.Write([]byte(name))
-	return h.Sum(nil)[:macSize]
 }
 
 // Opened is a file that an address opens.

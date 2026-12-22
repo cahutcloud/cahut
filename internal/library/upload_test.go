@@ -792,6 +792,33 @@ func TestStalledUploadGivesItsPlace(t *testing.T) {
 	refused(t, err, "library_full")
 }
 
+// TestFullLibraryOnADiskThatFills has the disk lose its room between the
+// two looks at it, the second of which counts a silent upload out: the new
+// one is refused, and nothing gives way.
+func TestFullLibraryOnADiskThatFills(t *testing.T) {
+	f := setup(t)
+	id, _ := f.content(t, time.Now())
+	f.exec(t, `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO library_files (room_id, name, name_key, content_id, changed_at) SELECT r.id, i || '.jpg', i || '.jpg', ?, ? FROM n, rooms r WHERE r.name = 'olivier'`,
+		MaxFiles-1, id, store.FormatTime(time.Now()))
+	upload := f.start(t, f.olivier, "", "photo.jpg", 5)
+	f.silent(t, upload, StalledAfter+time.Minute)
+
+	defer func(old func(string) (int64, error)) { disk.Free = old }(disk.Free)
+	looks := 0
+	disk.Free = func(string) (int64, error) {
+		if looks++; looks == 1 {
+			return disk.MinFreeSpace + mib, nil
+		}
+		return disk.MinFreeSpace - mib, nil
+	}
+	_, err := f.tryStart(f.olivier, "", "another.jpg", 5)
+	refused(t, err, "disk_almost_full")
+	if _, err := f.s.Received(context.Background(), f.db, upload); err != nil {
+		t.Errorf("the silent upload gave way to one that was refused: %v", err)
+	}
+}
+
 // TestStalledUploadGivesItsDisk checks that what a silent upload sent makes
 // room for another one on a disk almost full.
 func TestStalledUploadGivesItsDisk(t *testing.T) {

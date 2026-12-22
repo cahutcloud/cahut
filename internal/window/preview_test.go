@@ -85,6 +85,11 @@ func TestVerifyFrame(t *testing.T) {
 	if got, ok := VerifyFrame(frameKey, signed, now); !ok || got != f {
 		t.Errorf("VerifyFrame = %+v, %v", got, ok)
 	}
+	// The addresses that readers hold open across an update of the server.
+	fixed := Frame{Window: 7, Kind: FrameByConsole, ID: 3, Expires: 1_800_000_000}.Sign([]byte("a key"))
+	if want := "AAAAAAAAAAdjAAAAAAAAAAMAAAAAa0nSABRB0yYsBNoPnWRuNBkgHEg"; fixed != want {
+		t.Errorf("Sign = %s, want %s", fixed, want)
+	}
 	tampered := []byte(signed)
 	tampered[5] ^= 1
 	for name, s := range map[string]string{

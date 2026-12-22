@@ -142,7 +142,12 @@ function text(v: unknown): string {
 	return typeof v === "string" ? v : "";
 }
 
-/** How many Windows and files a deletion takes, which the detail of its Logbook entry ends with. */
+/**
+ * How many Windows and files a deletion takes, which its detail ends with,
+ * or undefined when the Logbook cut it short. The server writes this text:
+ * keep it in step with the function of the same name in
+ * internal/window/purge.go.
+ */
 function held(k: Knock): string | undefined {
 	const counts = /(\d+) Windows, (\d+) files$/.exec(k.detail ?? "");
 	return counts ? t.asks.held(Number(counts[1]), Number(counts[2])) : undefined;
