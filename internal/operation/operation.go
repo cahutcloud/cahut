@@ -338,8 +338,12 @@ func (c *Call) AfterCommit(fn func()) {
 	c.afterCommit = append(c.afterCommit, fn)
 }
 
-// OnFailure runs fn if the call fails after Run, for instance to remove
-// files that Run wrote.
+// OnFailure runs fn if the call fails, its commit included, or if it only
+// knocks, for instance to remove files that Run wrote. It runs before the
+// rollback, while the call still holds its connection, the only one that
+// writes: no other change begins until fn returns, so none has written
+// under the same name. A fn that writes to the database would wait for
+// itself.
 func (c *Call) OnFailure(fn func()) {
 	c.onFailure = append(c.onFailure, fn)
 }
@@ -625,35 +629,11 @@ func (r *Registry) run(ctx context.Context, info Info, actor Actor, prepare, fn 
 	if info.ReadOnly {
 		db = r.db.Read
 	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
+	if err := r.transact(ctx, db, info, c, logged, fn); err != nil {
 		return r.fail(ctx, info, c, logged, err)
 	}
-	c.Tx = tx
-
-	err = r.admit(ctx, info, c)
-	if err == nil {
-		err = fn(ctx, c)
-	}
-	if err == nil && c.knocks {
-		_ = tx.Rollback() // the call only knocks: it must change nothing
-		for _, f := range c.onFailure {
-			f()
-		}
+	if c.knocks {
 		return r.knock(ctx, info, c)
-	}
-	if err == nil && logged && !info.ReadOnly && !c.unlogged {
-		err = logbook.Write(ctx, tx, r.entry(info, c, nil))
-	}
-	if err == nil {
-		err = tx.Commit()
-	}
-	if err != nil {
-		_ = tx.Rollback() // the error that matters is err
-		for _, f := range c.onFailure {
-			f()
-		}
-		return r.fail(ctx, info, c, logged, err)
 	}
 	if logged && info.ReadOnly {
 		if err := logbook.Write(ctx, r.db.Write, r.entry(info, c, nil)); err != nil {
@@ -664,6 +644,45 @@ func (r *Registry) run(ctx context.Context, info Info, actor Actor, prepare, fn 
 		f()
 	}
 	return nil
+}
+
+// transact runs fn in a transaction of db, with the Logbook entry of a
+// change. A call that fails, or that only knocks, changes nothing: what its
+// OnFailure functions undo is undone before another call may begin.
+func (r *Registry) transact(ctx context.Context, db *sql.DB, info Info, c *Call, logged bool, fn func(context.Context, *Call) error) error {
+	// A transaction gives its connection back by itself when its commit
+	// fails, and when ctx is done, even while fn runs. The call holds the
+	// connection until it returns.
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback() //nolint:errcheck // it does nothing after a commit, and the error that matters is that of the call
+	c.Tx = tx
+
+	err = r.admit(ctx, info, c)
+	if err == nil {
+		err = fn(ctx, c)
+	}
+	if err == nil && !c.knocks {
+		if logged && !info.ReadOnly && !c.unlogged {
+			err = logbook.Write(ctx, tx, r.entry(info, c, nil))
+		}
+		if err == nil {
+			err = tx.Commit()
+		}
+	}
+	if err != nil || c.knocks {
+		for _, f := range c.onFailure {
+			f()
+		}
+	}
+	return err
 }
 
 // fail logs a refused or failed call, outside any transaction of the call,
