@@ -64,6 +64,13 @@ type media struct {
 	Thumbnail     []byte // a JPEG
 	Warning       string
 	Located       bool // it may still say where it was taken
+
+	unknown bool // its bytes say nothing that Cahut knows
+}
+
+// image reports whether it is an image, and not a drawing.
+func (m media) image() bool {
+	return strings.HasPrefix(m.Type, "image/") && m.Type != "image/svg+xml"
 }
 
 // video reports whether it is a video.
@@ -92,10 +99,14 @@ func examine(ctx context.Context, f *os.File, size int64, originals bool, named 
 	}
 	m := read(ctx, f, left)
 	m.Type = cmp.Or(m.Type, named)
-	if originals {
-		// Cahut did not clean it, whatever it holds.
+	if originals && m.Type != imageTypes[kindGIF] {
+		// Cahut did not clean it, whatever it holds. No camera writes a GIF,
+		// and read has looked into it.
 		t, _, err := look(ctx, f, size)
 		m.Located = err != nil || t != traceNothing
+	}
+	if m.unknown && (m.video() || m.image()) { // by its name alone
+		m.Located = true
 	}
 	if m.video() && first != nil {
 		m.Thumbnail = firstImage(ctx, first)
@@ -111,11 +122,11 @@ func examine(ctx context.Context, f *os.File, size int64, originals bool, named 
 func read(ctx context.Context, f *os.File, size int64) media {
 	var m media
 	t, _, err := look(ctx, f, size)
-	m.Located = err != nil || t == traceFound || t == traceUnknown
+	m.Located = err != nil || t.located()
 
 	src := newSource(ctx, f, size, bufferSize)
 	k, _ := kindOf(src)
-	m.Type = imageTypes[k]
+	m.Type, m.unknown = imageTypes[k], k == kindOther
 	switch k {
 	case kindJPEG, kindPNG, kindWebP, kindGIF:
 		m.Width, m.Height, m.Thumbnail = thumbnail(ctx, f, size)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"image"
+	"image/gif"
 	"slices"
 	"strings"
 	"testing"
@@ -53,7 +54,22 @@ func spoken(h265 bool) []byte {
 	}, nil).bytes()
 }
 
+// inJPEG is a video whose pictures are in JPEG, two for each sample.
+func inJPEG() []byte {
+	gps := segment(0xe1, "Exif\x00\x00"+string(exif(binary.BigEndian, 1)))
+	return coded("jpeg", framed(10, gps)+"\x00\x00"+framed(20, segment(0xfe, "CS=ITU601\x00"+place)), framed(30, segment(0xe5, place))).bytes()
+}
+
+func FuzzStripGIF(f *testing.F) {
+	f.Add(loopGIF(f))
+	f.Add(loopGIF(f, []byte(turns), extension(0xfe, place), xmpOfGIF()))
+	f.Add(append(loopGIF(f, extension(0x01, "\x00\x00\x00\x00\x10\x00\x08\x00\x08\x08\x01\x00", place), extension(0xff, "PLACES", place)), place...))
+	f.Fuzz(checkStrip)
+}
+
 func FuzzStripMovie(f *testing.F) {
+	f.Add(inJPEG())
+	f.Add(coded("mp4v", place, "a picture").bytes())
 	f.Add(spoken(false))
 	f.Add(spoken(true))
 	for _, name := range []string{"uuid", "udta", "junk", "meta", "free"} {
@@ -85,6 +101,7 @@ func FuzzStripNumbers(f *testing.F) {
 	bases := [][]byte{
 		still.bytes(), wide.bytes(), sound.bytes(), readTestdata(f, "phone.mov"),
 		photoJPEG(6), photoPNG(6), photoWebP(f, 6), loopWebP(f), spoken(false), spoken(true),
+		inJPEG(), coded("av01", place, "a picture").bytes(), loopGIF(f, []byte(turns), extension(0xfe, place), xmpOfGIF()),
 	}
 	for i := range bases {
 		f.Add(byte(i), []byte{})
@@ -141,8 +158,10 @@ func checkStrip(t *testing.T, b []byte) {
 		t.Fatal("the file has another length")
 	}
 	after := slices.Clone(f.memory)
+	k, _ := kindOf(newSource(t.Context(), f, size, bufferSize))
 	for _, n := range []int64{size, left} { // before the file is cut, and after
-		if now, still, err := look(t.Context(), f, n); now != traceClean || still != left || err != nil {
+		now, still, err := look(t.Context(), f, n)
+		if now != traceClean && (now != traceHidden || k != kindMovie) || still != left || err != nil {
 			t.Errorf("once cleaned, the file is %d, with %d bytes of %d, and %v", now, still, left, err)
 		}
 	}
@@ -150,10 +169,19 @@ func checkStrip(t *testing.T, b []byte) {
 		t.Errorf("a second cleaning changes the file, or gives %d and %v, want %d", again, err, left)
 	}
 
-	k, _ := kindOf(newSource(t.Context(), f, size, bufferSize))
 	if k == kindMovie {
 		if got, want := playable(t, after), playable(t, b); !slices.Equal(got, want) {
 			t.Errorf("the samples are %q, want %q", got, want)
+		}
+		return
+	}
+	if k == kindGIF {
+		if c, err := gif.DecodeConfig(bytes.NewReader(b)); err == nil && c.Width*c.Height <= 1<<12 {
+			was, err := gif.DecodeAll(bytes.NewReader(b))
+			is, err2 := gif.DecodeAll(bytes.NewReader(after[:left]))
+			if err == nil && (err2 != nil || !alike(was, is)) {
+				t.Errorf("the images are not the same: %v", err2)
+			}
 		}
 		return
 	}

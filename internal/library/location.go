@@ -69,9 +69,16 @@ type trace int
 const (
 	traceNothing trace = iota // the file is neither a photo nor a video
 	traceClean                // a photo or a video that holds nothing to erase
+	traceHidden               // one whose pictures Cahut does not search, and nothing to erase beside
 	traceFound                // one that holds something, which Cahut can erase
 	traceUnknown              // one that Cahut does not understand whole
 )
+
+// located reports whether the file may tell where it was taken. Cahut never
+// says that a file is clean when it did not look at all of it.
+func (t trace) located() bool {
+	return t == traceHidden || t == traceFound || t == traceUnknown
+}
 
 // look reads a file without changing it, and says what it holds of the
 // place where it was taken, and how many of its bytes a cleaning leaves.
@@ -82,7 +89,7 @@ func look(ctx context.Context, f file, size int64) (trace, int64, error) {
 		return traceUnknown, size, err
 	}
 	switch k {
-	case kindOther, kindGIF:
+	case kindOther:
 		return traceNothing, size, nil
 	case kindMovie:
 		m, err := readMovie(src)
@@ -93,39 +100,35 @@ func look(ctx context.Context, f file, size int64) (trace, int64, error) {
 			return traceNothing, size, nil
 		}
 	}
-	left, clean, err := erase(ctx, f, size, true)
-	switch {
-	case errors.Is(err, errForeign):
-		return traceUnknown, size, nil
-	case err != nil:
-		return traceUnknown, size, err
-	case clean:
-		return traceClean, left, nil
+	left, t, err := erase(ctx, f, size, true)
+	if errors.Is(err, errForeign) {
+		err = nil
 	}
-	return traceFound, left, nil
+	return t, left, err
 }
 
 // erase erases what tells the place in a file, or only reads the file when
-// dry is true. It returns how many bytes are left, and whether the file was
-// clean already.
+// dry is true. It returns how many bytes are left, and what it found.
 //
 // It goes through the file from its start to its end, and reads each piece
 // before it changes it. Whatever stops it, what it did leaves a file that
 // it understands, and finishes the next time.
-func erase(ctx context.Context, f file, size int64, dry bool) (left int64, clean bool, err error) {
+func erase(ctx context.Context, f file, size int64, dry bool) (left int64, found trace, err error) {
 	src := newSource(ctx, f, size, bufferSize)
 	e := &eraser{f: f, src: newSource(ctx, f, size, bufferSize), dry: dry}
 	k, err := kindOf(src)
 	if err != nil {
-		return size, false, err
+		return size, traceUnknown, err
 	}
 	switch k {
 	case kindJPEG:
-		left, err = eraseJPEG(src, e)
+		left, err = eraseJPEG(src, 0, e)
 	case kindPNG:
 		left, err = erasePNG(src, e)
 	case kindWebP:
 		left, err = eraseWebP(src, e)
+	case kindGIF:
+		left, err = eraseGIF(src, e)
 	case kindMovie:
 		left, err = size, eraseMovie(src, e)
 	default:
@@ -134,10 +137,15 @@ func erase(ctx context.Context, f file, size int64, dry bool) (left int64, clean
 	if err == nil {
 		err = e.zero(left, size-left)
 	}
-	if err != nil {
-		return size, false, err
+	switch {
+	case err != nil:
+		return size, traceUnknown, err
+	case e.dirty:
+		return left, traceFound, nil
+	case e.hidden:
+		return left, traceHidden, nil
 	}
-	return left, !e.dirty, nil
+	return left, traceClean, nil
 }
 
 // bufferSize is how much of a file Cahut holds at a time to follow it.
@@ -229,6 +237,8 @@ type eraser struct {
 	dry   bool
 	names bool // it only changes the names of what goes, and sets nothing to zero yet
 	dirty bool
+
+	hidden bool // some pictures are in a format that Cahut does not search
 }
 
 // done reports whether a dry eraser knows all that it is asked.

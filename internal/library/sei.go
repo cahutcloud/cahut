@@ -5,6 +5,9 @@ import (
 	"encoding/binary"
 )
 
+// Cahut searches the pictures of a video in H.264, in H.265 and in JPEG. It
+// says of one in any other format that it may tell where it was taken.
+//
 // The pictures of H.264 and H.265 are made of units, each after its length:
 // parts of a picture, what reading them takes, and messages that go with
 // them, known as SEI. One kind of message is for whoever makes a camera to
@@ -38,6 +41,7 @@ const (
 type units struct {
 	h265  bool
 	width int64 // the bytes that the length of each takes
+	jpeg  bool  // they are not: each is a JPEG, or several
 }
 
 // unitCodecs are the codecs whose samples are made of units, and whether
@@ -92,8 +96,12 @@ func (t *track) eraseParameters(src *source, e *eraser) (*units, error) {
 	return all, nil
 }
 
-// eraseDescription erases what one description of pictures tells.
+// eraseDescription erases what one description of pictures tells. It returns
+// nil for a format that Cahut does not search.
 func (s *source) eraseDescription(b box, e *eraser) (*units, error) {
+	if b.name == "jpeg" {
+		return &units{jpeg: true}, nil
+	}
 	h265, ok := unitCodecs[b.name]
 	if !ok {
 		return nil, nil
@@ -178,47 +186,90 @@ func (s *source) eraseRecord(b box, e *eraser, u *units) error {
 	return err
 }
 
-// eraseUnits erases what the units of the samples of this chunk tell. A
-// sample whose units do not end where it does is foreign.
-func (s *samples) eraseUnits(src *source, e *eraser) error {
+// erasePictures erases what the samples of this chunk tell. One that Cahut
+// does not understand to its end is foreign.
+func (s *samples) erasePictures(src *source, e *eraser) error {
 	at := s.at
 	for i := range s.each {
 		size, err := s.sizeOf(s.first + i)
 		if err != nil {
 			return err
 		}
-		for end := at + size; at < end; {
-			h, err := src.bytes(at, min(s.units.width+1, end-at))
-			if err != nil {
+		if s.units.jpeg {
+			err = e.photos(src, at, at+size)
+		} else {
+			err = e.units(src, at, at+size, *s.units)
+		}
+		if err != nil {
+			return err
+		}
+		at += size
+	}
+	return nil
+}
+
+// photos erases what the images of a sample tell, which is a JPEG, or two
+// when its lines come in two halves. Bytes that fill may follow each.
+func (e *eraser) photos(src *source, at, end int64) error {
+	// sample reads in the place of src, no further than the end, and counts
+	// the pieces of the whole video with it.
+	sample := &source{ctx: src.ctx, r: src.r, size: end, space: src.space, pieces: src.pieces}
+	defer func() { src.buf, src.pieces = nil, sample.pieces }()
+	for at < end {
+		b, err := sample.bytes(at, min(2, end-at))
+		if err != nil {
+			return err
+		}
+		switch {
+		case string(b) == "\xff\xd8":
+			if at, err = eraseJPEG(sample, at, e); err != nil {
 				return err
 			}
-			if int64(len(h)) < s.units.width {
-				return errForeign
-			}
-			var n int64
-			for _, c := range h[:s.units.width] {
-				n = n<<8 | int64(c)
-			}
-			at += s.units.width
-			if n > end-at {
-				return errForeign
-			}
-			if n > 0 {
-				if head := s.units.head(h[s.units.width]); head > 0 {
-					if n > maxMessages {
-						return errForeign
-					}
-					unit, err := src.copied(at, n)
-					if err != nil {
-						return err
-					}
-					if err := e.messages(at, unit, head); err != nil {
-						return err
-					}
+		case b[0] == 0 || b[0] == 0xff:
+			at++
+		default:
+			return errForeign
+		}
+	}
+	return nil
+}
+
+// units erases what the units of a sample tell, which u describes.
+func (e *eraser) units(src *source, at, end int64, u units) error {
+	for at < end {
+		h, err := src.bytes(at, min(u.width+1, end-at))
+		if err != nil {
+			return err
+		}
+		if int64(len(h)) < u.width {
+			return errForeign
+		}
+		var n int64
+		for _, c := range h[:u.width] {
+			n = n<<8 | int64(c)
+		}
+		at += u.width
+		if n > end-at {
+			return errForeign
+		}
+		if n > 0 {
+			if head := u.head(h[u.width]); head > 0 {
+				if err := src.piece(); err != nil {
+					return err
+				}
+				if n > maxMessages {
+					return errForeign
+				}
+				unit, err := src.copied(at, n)
+				if err != nil {
+					return err
+				}
+				if err := e.messages(at, unit, head); err != nil {
+					return err
 				}
 			}
-			at += n
 		}
+		at += n
 	}
 	return nil
 }

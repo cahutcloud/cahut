@@ -35,6 +35,9 @@ func quiet(b []byte, u *units) string {
 	if u == nil {
 		return string(b)
 	}
+	if u.jpeg {
+		return images(b)
+	}
 	var out []byte
 	for len(b) > 0 {
 		size := binary.BigEndian.Uint32(append(make([]byte, 4-u.width), b[:u.width]...))
@@ -70,6 +73,30 @@ func quiet(b []byte, u *units) string {
 			at += size
 		}
 		out = append(out, unit...)
+	}
+	return string(out)
+}
+
+// images returns the pictures in JPEG that b holds, with stars for what goes
+// with them.
+func images(b []byte) string {
+	out := slices.Clone(b)
+	for i := 0; i+4 <= len(b); {
+		switch m := b[i+1]; {
+		case b[i] != 0xff || m == 0 || m == 0xff || m >= 0xd0 && m <= 0xd9:
+			i++
+			if b[i-1] == 0xff && m != 0xff {
+				i++
+			}
+		default:
+			n := int(binary.BigEndian.Uint16(b[i+2:]))
+			if m >= 0xe0 && m != 0xe2 {
+				for j := i + 4; j < i+2+n; j++ {
+					out[j] = '*'
+				}
+			}
+			i += 2 + n
+		}
 	}
 	return string(out)
 }
@@ -190,6 +217,10 @@ func TestStripInsidePictures(t *testing.T) {
 // TestPicturesThatDoNotAddUp checks that a video whose pictures Cahut cannot
 // follow stays as it is.
 func TestPicturesThatDoNotAddUp(t *testing.T) {
+	// More messages than any film has, made to keep the server busy.
+	crumbs := strings.Repeat(unit("\x06\x05\x11"+strings.Repeat("i", 16)+"a\x80"), maxPieces/2+1)
+	busy := coded("avc1", crumbs, crumbs)
+	busy.clips[0].entry = visual(avcC(4, "gsps"))
 	gps := messages(sei264, message(5, maker+place))
 	short := func(units ...string) film { // whose samples end in the middle of a unit
 		f := filmed("avc1", 4, avcC(4, "gsps"), units, nil)
@@ -208,6 +239,7 @@ func TestPicturesThatDoNotAddUp(t *testing.T) {
 		"a unit that looks like two":         filmed("avc1", 4, avcC(4, "gsps"), []string{sei264 + message(5, maker+"\x00\x00\x01"+place) + "\x80"}, nil),
 		"a message without a size":           filmed("avc1", 4, avcC(4, "gsps"), []string{"\x06\x05\xff\xff"}, nil),
 		"parameters longer than their box":   filmed("avc1", 4, atom("avcC", "\x01\x64\x00\x1f\xff\xe1\x00\x40gsps"), []string{gps}, nil),
+		"messages in crumbs":                 busy,
 		"parameters cut short":               filmed("hvc1", 4, atom("hvcC", "\x01"), []string{gps}, nil),
 	} {
 		untouched(t, name, f.bytes())

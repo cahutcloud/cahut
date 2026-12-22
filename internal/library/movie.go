@@ -328,6 +328,7 @@ func (m movie) eraseSamples(src *source, e *eraser) error {
 		s, err := t.samples(src)
 		if err == nil {
 			s.units, err = t.eraseParameters(src, e)
+			e.hidden = e.hidden || t.handler == "vide" && s.units == nil
 		}
 		if err == nil {
 			err = s.next()
@@ -376,7 +377,7 @@ func (m movie) eraseSamples(src *source, e *eraser) error {
 			}
 			at = max(at, s.end)
 			if s.units != nil {
-				if err := s.eraseUnits(inside, e); err != nil {
+				if err := s.erasePictures(inside, e); err != nil {
 					return err
 				}
 				looked = s.end

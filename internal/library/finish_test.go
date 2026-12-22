@@ -253,6 +253,37 @@ func TestTypeOfTheBytes(t *testing.T) {
 	}
 }
 
+// TestFinishSaysWhatItDidNotSearch checks that Cahut says of a file that it
+// may tell where it was taken when it did not look at all of it.
+func TestFinishSaysWhatItDidNotSearch(t *testing.T) {
+	f := setup(t)
+	for _, tt := range []struct {
+		name          string
+		b             []byte
+		located, told bool // the last one is whether a place is left
+	}{
+		{"h264.mp4", spoken(false), false, false},
+		{"jpeg.mov", inJPEG(), false, false},
+		{"old.mp4", coded("mp4v", "a picture").bytes(), true, false},
+		{"new.mp4", coded("av01", "a picture at "+place).bytes(), true, true},
+		{"loop.gif", loopGIF(t, extension(0xfe, place), xmpOfGIF()), false, false},
+		{"cut.gif", loopGIF(t, extension(0xfe, place))[:200], true, true},
+		{"clip.ogv", []byte("no format that Cahut knows, " + place), true, true},
+		{"drone.mp4", []byte("no format that Cahut knows, " + place), true, true},
+		{"plage.jpg", []byte("no format that Cahut knows, " + place), true, true},
+		{"plan.svg", []byte("<svg><!-- " + place + " --></svg>"), false, true},
+		{"notes.txt", []byte("at " + place), false, true},
+	} {
+		added, _ := f.finished(t, FinishInput{Upload: f.whole(t, StartInput{Name: tt.name}, tt.b, nil)})
+		if added.Located != tt.located {
+			t.Errorf("%s: located is %t, want %t", tt.name, added.Located, tt.located)
+		}
+		if got := f.holds(t, added.File.File); tells(got) != tt.told {
+			t.Errorf("%s: a place is left: %t, want %t", tt.name, !tt.told, tt.told)
+		}
+	}
+}
+
 // refusing is finish_upload, refused at the end of its transaction, as when
 // the Cahut has no place for the file.
 func (f *fixture) refusing(upload string) error {

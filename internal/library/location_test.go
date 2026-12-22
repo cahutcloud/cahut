@@ -363,6 +363,22 @@ func TestLocated(t *testing.T) {
 		"a TIFF":                                      exif(binary.LittleEndian, 1),
 		"a DNG":                                       exif(binary.BigEndian, 1),
 		"a WebM":                                      []byte("\x1a\x45\xdf\xa3 " + place),
+		"an FLV":                                      []byte("FLV\x01\x05\x00\x00\x00\x09" + place),
+		"a WMV":                                       []byte("\x30\x26\xb2\x75\x8e\x66\xcf\x11" + place),
+		"an MPEG":                                     []byte("\x00\x00\x01\xba" + place),
+		"an MPEG without its packets":                 []byte("\x00\x00\x01\xb3" + place),
+		"an MPEG-4 without a container":               []byte("\x00\x00\x01\xb0\x01\x00\x00\x01\xb5" + place),
+		"an H.264 without a container":                []byte("\x00\x00\x00\x01\x67\x64\x00\x0a" + place),
+		"an H.264 that starts with a mark":            []byte("\x00\x00\x00\x01\x09\xf0\x00\x00\x00\x01\x67" + place),
+		"an H.264 with a short mark":                  []byte("\x00\x00\x01\x67\x64\x00\x0a" + place),
+		"an H.264 of another importance":              []byte("\x00\x00\x00\x01\x27\x64\x00\x0a" + place),
+		"an H.265 without a container":                []byte("\x00\x00\x00\x01\x40\x01\x0c\x01" + place),
+		"an H.265 that starts with a mark":            []byte("\x00\x00\x00\x01\x46\x01\x50" + place),
+		"an IVF":                                      []byte("DKIF\x00\x00\x20\x00VP80" + place),
+		"a NUT":                                       []byte("nut/multimedia container\x00" + place),
+		"a DV":                                        []byte("\x1f\x07\x00\xbf\xf8\x78\x78\x78" + place),
+		"an Ogg of Theora":                            append([]byte("OggS\x00\x02"+string(make([]byte, 22))+"\x80theora"), place...),
+		"an Ogg of VP8":                               append([]byte("OggS\x00\x02"+string(make([]byte, 22))+"OVP80\x01"), place...),
 		"an AVI":                                      []byte("RIFF\x40\x00\x00\x00AVI LIST" + place),
 		"a JPEG cut short":                            photo[:len(photo)-20],
 		"a JPEG cut in its EXIF":                      photo[:100],
@@ -403,18 +419,20 @@ func TestLocated(t *testing.T) {
 	}
 
 	for name, b := range map[string][]byte{
-		"a GIF":            append([]byte("GIF89a\x01\x00\x01\x00\x00\x00\x00!\xfe"), place...),
-		"an SVG":           []byte(`<svg xmlns="http://www.w3.org/2000/svg"><desc>` + place + `</desc></svg>`),
-		"a text":           []byte("At " + place),
-		"a text about BMW": []byte("BMW and MMs of " + place),
-		"a text of boxes":  []byte("the free world, at " + place),
-		"a PDF":            []byte("%PDF-1.7 " + place),
-		"a sound":          audio.bytes(),
-		"an M4A":           changed(audio.bytes(), "mp42", "M4A "),
-		"boxes of another": slices.Concat(atom("\x00\x01\x02\x03", place), atom("junk"), atom("more", place)),
-		"half a box":       atom("junk", place)[:20],
-		"an empty file":    nil,
-		"a byte":           {0},
+		"an SVG":            []byte(`<svg xmlns="http://www.w3.org/2000/svg"><desc>` + place + `</desc></svg>`),
+		"a text":            []byte("At " + place),
+		"a text about BMW":  []byte("BMW and MMs of " + place),
+		"a text of boxes":   []byte("the free world, at " + place),
+		"a PDF":             []byte("%PDF-1.7 " + place),
+		"a sound":           audio.bytes(),
+		"an M4A":            changed(audio.bytes(), "mp42", "M4A "),
+		"boxes of another":  slices.Concat(atom("\x00\x01\x02\x03", place), atom("junk"), atom("more", place)),
+		"half a box":        atom("junk", place)[:20],
+		"an empty file":     nil,
+		"a byte":            {0},
+		"an icon":           []byte("\x00\x00\x01\x00\x01\x00\x10\x10" + place),
+		"an Ogg of sound":   append([]byte("OggS\x00\x02"+string(make([]byte, 22))+"\x01vorbis"), place...),
+		"a folder of a Mac": []byte("\x00\x00\x00\x01Bud1" + place),
 	} {
 		f := onDisk(t, b)
 		left, err := StripLocation(t.Context(), f, int64(len(b)))
@@ -525,6 +543,7 @@ func (h *halted) WriteAt(p []byte, off int64) (int, error) {
 func TestStripLocationResumes(t *testing.T) {
 	for name, b := range map[string][]byte{
 		"JPEG": append(photoJPEG(6), place...), "PNG": photoPNG(6), "WebP": photoWebP(t, 6), "MP4": walk().bytes(),
+		"GIF": loopGIF(t, extension(0xfe, place), xmpOfGIF()),
 	} {
 		whole := memory(slices.Clone(b))
 		left, err := strip(t.Context(), whole, int64(len(b)))
@@ -555,7 +574,8 @@ func TestStripLocationAfterAPowerCut(t *testing.T) {
 	inside := filmed("avc1", 4, avcC(4, "gsps"), []string{messages(sei264, message(5, maker+strings.Repeat(place, 50)))}, nil)
 	for name, b := range map[string][]byte{
 		"JPEG": append(photoJPEG(6), place...), "PNG": photoPNG(6), "WebP": photoWebP(t, 6),
-		"MP4": walk().bytes(), "MP4 with messages": inside.bytes(),
+		"MP4": walk().bytes(), "MP4 with messages": inside.bytes(), "GIF": loopGIF(t, extension(0xfe, place), xmpOfGIF()),
+		"MOV in JPEG": coded("jpeg", framed(10, segment(0xfe, strings.Repeat(place, 40))), framed(20, segment(0xfe, place))).bytes(),
 	} {
 		whole := memory(slices.Clone(b))
 		left, err := strip(t.Context(), whole, int64(len(b)))

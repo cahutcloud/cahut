@@ -21,11 +21,15 @@ const (
 	markerCOM  = 0xfe
 )
 
-// walkJPEG calls visit for each segment of a JPEG, with its marker and
-// where its n bytes are, and returns where the image ends.
-func walkJPEG(src *source, visit func(marker byte, off, n int64) error) (int64, error) {
+// colorsOfVideo is the comment that says that the colors of a JPEG have the
+// range of those of a video, which decoders read.
+const colorsOfVideo = "CS=ITU601"
+
+// walkJPEG calls visit for each segment of the JPEG that starts at off, with
+// its marker and where its n bytes are, and returns where the image ends.
+func walkJPEG(src *source, off int64, visit func(marker byte, off, n int64) error) (int64, error) {
 	var framed, scanned bool
-	off := int64(2) // after the marker of the start
+	off += 2 // the marker of the start
 	for {
 		if err := src.piece(); err != nil {
 			return 0, err
@@ -110,12 +114,12 @@ func endOfScan(src *source, off int64) (int64, error) {
 	}
 }
 
-// eraseJPEG erases from a JPEG every segment that holds something else than
-// the image, its colors and what cleanExif keeps, and returns where the
-// image ends. An erased segment keeps its marker and its length, over
-// zeros, which no reader takes for anything.
-func eraseJPEG(src *source, e *eraser) (int64, error) {
-	return walkJPEG(src, func(marker byte, off, n int64) error {
+// eraseJPEG erases from the JPEG that starts at off every segment that holds
+// something else than the image, its colors and what cleanExif keeps, and
+// returns where the image ends. An erased segment keeps its marker and its
+// length, over zeros, which no reader takes for anything.
+func eraseJPEG(src *source, off int64, e *eraser) (int64, error) {
+	return walkJPEG(src, off, func(marker byte, off, n int64) error {
 		if marker < markerAPP0 {
 			return nil
 		}
@@ -123,22 +127,26 @@ func eraseJPEG(src *source, e *eraser) (int64, error) {
 		if err != nil {
 			return err
 		}
-		is := func(app byte, name string) bool {
-			return marker == markerAPP0+app && bytes.HasPrefix(b, []byte(name))
+		is := func(m byte, name string) bool {
+			return marker == m && bytes.HasPrefix(b, []byte(name))
 		}
+		var keep int64
 		switch {
-		case is(2, "ICC_PROFILE\x00"):
-			return nil
-		case is(0, "JFIF\x00"), is(14, "Adobe"):
+		case is(markerAPP0+2, "ICC_PROFILE\x00"):
+			keep = n
+		case is(markerAPP0, "JFIF\x00"), is(markerAPP0+14, "Adobe"):
 			// The version and the density of the one, and how the other says
 			// the colors, take 12 bytes. After them, a JFIF has the size of a
 			// small image, in two bytes, and the image. Then comes anything.
-			return e.zero(off+min(n, 12), n-min(n, 12))
-		case is(1, exifPrefix):
+			keep = 12
+		case is(markerCOM, colorsOfVideo):
+			keep = int64(len(colorsOfVideo))
+		case is(markerAPP0+1, exifPrefix):
 			_, err := e.exif(src, off, n)
 			return err
 		}
-		return e.zero(off, n)
+		keep = min(keep, n)
+		return e.zero(off+keep, n-keep)
 	})
 }
 
@@ -147,7 +155,7 @@ func eraseJPEG(src *source, e *eraser) (int64, error) {
 func readJPEG(src *source) (picture, error) {
 	p := picture{orientation: 1}
 	var turned bool
-	_, err := walkJPEG(src, func(marker byte, off, n int64) error {
+	_, err := walkJPEG(src, 0, func(marker byte, off, n int64) error {
 		switch {
 		case marker == markerSOS:
 			p.scans++

@@ -12,8 +12,8 @@ type kind int
 
 const (
 	kindOther   kind = iota // neither a photo nor a video, as far as Cahut knows
-	kindGIF                 // a drawing or a loop, which no camera writes
-	kindJPEG                // Cahut cleans it, as the three that follow
+	kindGIF                 // Cahut cleans it, as the four that follow
+	kindJPEG                //
 	kindPNG                 //
 	kindWebP                //
 	kindMovie               // an MP4 or a MOV, or a sound in the same format
@@ -42,11 +42,17 @@ var foreign = []struct {
 	{0, "8BPS\x00"},                                  // Photoshop
 	{0, "\x1a\x45\xdf\xa3"},                          // Matroska and WebM
 	{0, "\x00\x00\x01\xba"}, {0, "\x00\x00\x01\xb3"}, // MPEG
+	{0, "\x00\x00\x01\xb0"}, // MPEG-4, H.264 and H.265 without a container
+	{0, "\x00\x00\x01\x67"}, {0, "\x00\x00\x00\x01\x67"}, {0, "\x00\x00\x00\x01\x27"}, {0, "\x00\x00\x00\x01\x09"},
+	{0, "\x00\x00\x00\x01\x40\x01"}, {0, "\x00\x00\x00\x01\x46\x01"},
+	{0, "\x1f\x07\x00"}, // DV
+	{0, "DKIF\x00\x00"}, // IVF
+	{0, "nut/multimedia container\x00"},
 	{0, "FLV\x01"},
 	{0, "\x30\x26\xb2\x75\x8e\x66\xcf\x11"}, // WMV
 	{0, ".RMF\x00"},
 	{0, "\x06\x0e\x2b\x34"}, // MXF
-	{28, "\x80theora"},
+	{28, "\x80theora"}, {28, "OVP80"},
 }
 
 // The brands of a file made of boxes, as an MP4 is, that holds photos
