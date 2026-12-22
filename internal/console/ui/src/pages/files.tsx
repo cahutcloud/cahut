@@ -3,7 +3,7 @@
 // the latest first; each opens a panel that shows it, renames it, replaces it
 // and deletes it. See docs/adr/0067-a-library-of-files-in-each-room.md.
 import { ArrowUpRight, File as FileIcon, FileText, Film, Image, Play, Search, TriangleAlert, Upload } from "lucide-preact";
-import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { ApiError, explain } from "../api";
 import type { Added, FilePreview, LibraryFile } from "../api.gen";
 import { agoInText, bytes, Dialog, Failure, Notice, Outcome, plural, Setting } from "../components";
@@ -141,28 +141,62 @@ function targetOf(api: Console, room: string): Target {
 	return target;
 }
 
+type Change = (to: (files: LibraryFile[]) => LibraryFile[]) => void;
+
+/**
+ * Keeps the files of a library: undefined until they are there, null when the
+ * person is not in the Room. They are read again when the page comes back to
+ * the front, for AIs and other people change them too, and on reload.
+ */
+function useFiles(room: string): { files?: LibraryFile[] | null; error: string; change: Change; reload: () => void } {
+	const api = useConsole();
+	const [files, setFiles] = useState<LibraryFile[] | null>();
+	const [error, setError] = useState("");
+	const round = useRef(0);
+	const reading = useRef(false);
+	const reload = useCallback(() => {
+		const mine = ++round.current;
+		const end = (to: () => void) => {
+			if (mine !== round.current) return;
+			reading.current = false;
+			to();
+		};
+		reading.current = true;
+		api.cahut("list_files", { room, limit: 2000 }).then(
+			(said) => end(() => (setFiles(said.files), setError(""))),
+			(err) =>
+				end(() => {
+					// An administrator manages a Room that is not theirs, without
+					// its files.
+					if (err instanceof ApiError && err.code === "not_in_room") setFiles(null);
+					else setError(explain(err));
+				}),
+		);
+	}, []);
+	useEffect(() => {
+		const seen = () => document.visibilityState === "visible" && reload();
+		reload();
+		document.addEventListener("visibilitychange", seen);
+		return () => {
+			round.current++;
+			document.removeEventListener("visibilitychange", seen);
+		};
+	}, []);
+	const change = useCallback<Change>((to) => {
+		// From the list as it is by then: a file may arrive while another
+		// changes. One that is on its way may miss both.
+		setFiles((list) => list && to(list));
+		if (reading.current) reload();
+	}, []);
+	return { files, error, change, reload };
+}
+
 export function FilesPage({ room }: { room: string }) {
 	const api = useConsole();
 	const about = useLoad(() => api.cahut("get_room", { room }), [room, api.roomsVersion]);
-	const loaded = useLoad(
-		() =>
-			api.cahut("list_files", { room, limit: 2000 }).catch((err) => {
-				// An administrator manages a Room that is not theirs, without its files.
-				if (err instanceof ApiError && err.status === 403) return null;
-				throw err;
-			}),
-		[room],
-	);
+	const { files, error, change, reload } = useFiles(room);
 	const target = targetOf(api, room);
-	const [files, setFiles] = useState<LibraryFile[]>();
-	useEffect(() => setFiles(loaded.data?.files), [loaded.data]);
-	// From the list as it is by then: a file may arrive while another changes.
-	const change: Change = (to) => setFiles((list) => list && to(list));
-	const arrive = (f: Added) => {
-		// The list on its way may miss a file that arrives before it.
-		if (!files) loaded.reload();
-		change((list) => [f, ...list.filter((other) => other.file !== f.file)]);
-	};
+	const arrive = (f: Added) => change((list) => [f, ...list.filter((other) => other.file !== f.file)]);
 	if (about.error) return <Failure message={about.error} />;
 	if (!about.data) return null;
 	const r = about.data;
@@ -175,30 +209,29 @@ export function FilesPage({ room }: { room: string }) {
 				</div>
 			</div>
 			<RoomTabs room={r} current="files" />
-			{loaded.error && <Failure message={loaded.error} />}
-			{loaded.data === null && <Notice>{t.notInRoom}</Notice>}
-			{loaded.data !== null && (
+			{/* A list that is there stays when it cannot be read again. */}
+			{error && !files && <Failure message={error} />}
+			{files === null && <Notice>{t.notInRoom}</Notice>}
+			{files !== null && (
 				<div class="library">
 					<h2 class="visually-hidden">{t.files}</h2>
 					<DropZone target={target} onAdded={arrive} />
 					<p class="c-small c-muted library__ais">{t.ais}</p>
-					{files && <Library files={files} target={target} onChange={change} />}
+					{files && <Library files={files} target={target} onChange={change} onReload={reload} />}
 				</div>
 			)}
 		</>
 	);
 }
 
-type Change = (to: (files: LibraryFile[]) => LibraryFile[]) => void;
-
 /** How many tiles the page draws at first, and adds as it scrolls: a library holds 2,000 files. */
 const step = 200;
 
 /** The files of a library, with what finds one, and the panel of the one that is open. */
-function Library({ files, target, onChange }: { files: LibraryFile[]; target: Target; onChange: Change }) {
+function Library({ files, target, onChange, onReload }: { files: LibraryFile[]; target: Target; onChange: Change; onReload: () => void }) {
 	const [query, setQuery] = useState("");
 	const [kind, setKind] = useState<Kind | "all">("all");
-	const [open, setOpen] = useState<string>();
+	const [open, setOpen] = useState<LibraryFile>();
 	const [most, setMost] = useState(step);
 	const search = useRef<HTMLInputElement>(null);
 	const grid = useRef<HTMLUListElement>(null);
@@ -223,18 +256,20 @@ function Library({ files, target, onChange }: { files: LibraryFile[]; target: Ta
 	}, [rest, most]);
 
 	const tiles = useMemo(
-		() => found.slice(0, most).map((f) => <Tile key={identity(f)} file={f} preview={previews.get(identity(f))} watch={watch} onOpen={() => setOpen(f.file)} />),
+		() => found.slice(0, most).map((f) => <Tile key={identity(f)} file={f} preview={previews.get(identity(f))} watch={watch} onOpen={() => setOpen(f)} />),
 		[found, most, previews],
 	);
 	const all = kind === "all" && query.trim() === "";
-	const opened = files.find((f) => f.file === open);
+	// A file that another renamed or deleted keeps its panel, as it was, until
+	// its reader closes it.
+	const opened = open && (files.find((f) => f.file === open.file) ?? open);
 	const close = () => {
 		setOpen(undefined);
 		// The dialog gives the focus back to the tile that opened it, which is
 		// another one after a new name, and gone after a deletion: then the
 		// search has it, or the zone when that was the last file.
 		requestAnimationFrame(() => {
-			const tile = open && grid.current?.querySelector<HTMLElement>(`[data-file="${CSS.escape(open)}"]`);
+			const tile = open && grid.current?.querySelector<HTMLElement>(`[data-file="${CSS.escape(open.file)}"]`);
 			(tile || search.current || document.querySelector<HTMLElement>(".drop-zone input"))?.focus();
 		});
 	};
@@ -284,12 +319,13 @@ function Library({ files, target, onChange }: { files: LibraryFile[]; target: Ta
 					target={target}
 					onRenamed={(f) => {
 						onChange((list) => list.map((other) => (other.file === opened.file ? f : other)));
-						setOpen(f.file);
+						setOpen(f);
 					}}
 					onDeleted={() => {
 						onChange((list) => list.filter((other) => other.file !== opened.file));
 						close();
 					}}
+					onStale={onReload}
 					onClose={close}
 				/>
 			)}
@@ -342,17 +378,22 @@ type Watch = (tile: Element, f: LibraryFile) => () => void;
 /**
  * Asks for the pictures of the tiles that come on the screen, a hundred at a
  * time: a library holds 2,000 files, and their addresses last a few hours.
+ * A call that gets no answer is made again, a few times.
  */
 function usePreviews(): { previews: Map<string, FilePreview>; watch: Watch } {
 	const api = useConsole();
 	const [previews, setPreviews] = useState(new Map<string, FilePreview>());
-	const { observer, watch } = useMemo(() => {
+	const { stop, watch } = useMemo(() => {
 		const files = new Map<Element, LibraryFile>();
 		let wanted: LibraryFile[] = [];
-		const ask = () => {
-			const batch = wanted.slice(0, 100);
+		let stopped = false;
+		const next = () => {
+			ask(wanted.slice(0, 100));
 			wanted = wanted.slice(100);
-			if (wanted.length > 0) setTimeout(ask);
+			if (wanted.length > 0) setTimeout(next);
+		};
+		const ask = (batch: LibraryFile[], failures = 0) => {
+			if (stopped) return;
 			api.cahut("preview_files", { files: batch.map((f) => f.file) }).then(
 				(said) => {
 					const byName = new Map(said.previews.map((p) => [p.file, p]));
@@ -365,7 +406,11 @@ function usePreviews(): { previews: Map<string, FilePreview>; watch: Watch } {
 						return all;
 					});
 				},
-				() => undefined, // the tiles keep the icon of their kind
+				(err) => {
+					// Until then, or for good, the tiles keep the icon of their kind.
+					const passes = !(err instanceof ApiError) || err.status >= 500 || err.status === 429;
+					if (passes && failures < 5) setTimeout(() => ask(batch, failures + 1), 2000 * 2 ** failures);
+				},
 			);
 		};
 		const observer = new IntersectionObserver(
@@ -375,7 +420,7 @@ function usePreviews(): { previews: Map<string, FilePreview>; watch: Watch } {
 					if (!e.isIntersecting || !f) continue;
 					observer.unobserve(e.target);
 					// Those that come on the screen together are asked for together.
-					if (wanted.push(f) === 1) setTimeout(ask, 50);
+					if (wanted.push(f) === 1) setTimeout(next, 50);
 				}
 			},
 			{ rootMargin: "400px" },
@@ -388,17 +433,37 @@ function usePreviews(): { previews: Map<string, FilePreview>; watch: Watch } {
 				observer.unobserve(tile);
 			};
 		};
-		return { observer, watch };
+		const stop = () => {
+			stopped = true;
+			observer.disconnect();
+		};
+		return { stop, watch };
 	}, []);
-	useEffect(() => () => observer.disconnect(), []);
+	useEffect(() => stop, []);
 	return { previews, watch };
 }
 
 /** A file, as a button that opens its panel: its picture, or the icon of its kind, its name and how many Windows show it. */
 function Tile({ file: f, preview, watch, onOpen }: { file: LibraryFile; preview?: FilePreview; watch: Watch; onOpen: () => void }) {
 	const tile = useRef<HTMLLIElement>(null);
-	useEffect(() => (pictured(f) && tile.current ? watch(tile.current, f) : undefined), []);
-	const [lost, setLost] = useState(false);
+	// The address that showed nothing: it may be hours old, and the tile asks
+	// for another one, once.
+	const [lost, setLost] = useState<string>();
+	useEffect(() => {
+		const li = tile.current;
+		if (!pictured(f) || !li) return;
+		if (lost === undefined) return watch(li, f);
+		// Those of a same second are the same: asked at once, it would be the
+		// one that was lost.
+		let leave: (() => void) | undefined;
+		const timer = setTimeout(() => {
+			leave = watch(li, f);
+		}, 1500);
+		return () => {
+			clearTimeout(timer);
+			leave?.();
+		};
+	}, [lost !== undefined]);
 	const Icon = icons[kindOf(f.type)];
 	// The server draws no thumbnail of an SVG, which is light by nature.
 	const picture = f.type.startsWith("image/svg") ? preview?.open : preview?.thumbnail;
@@ -410,7 +475,7 @@ function Tile({ file: f, preview, watch, onOpen }: { file: LibraryFile; preview?
 				<span class="file__thumb">
 					<Icon size={32} aria-hidden="true" />
 					{/* Dragged, a picture would come back as a new file. */}
-					{picture && !lost && <img src={picture} alt="" decoding="async" draggable={false} onError={() => setLost(true)} />}
+					{picture && picture !== lost && <img src={picture} alt="" decoding="async" draggable={false} onError={() => setLost(picture)} />}
 					{f.duration !== undefined && (
 						<span class="file__mark file__mark--time">
 							<Play class="i" size={12} aria-hidden="true" />
@@ -433,9 +498,24 @@ function Tile({ file: f, preview, watch, onOpen }: { file: LibraryFile; preview?
 	);
 }
 
-/** A file, as large as its panel, and what its Room may do with it. */
-function FilePanel(props: { file: LibraryFile; target: Target; onRenamed: (f: LibraryFile) => void; onDeleted: () => void; onClose: () => void }) {
+/**
+ * A file, as large as its panel, and what its Room may do with it. onStale
+ * says that the list is behind the library.
+ */
+function FilePanel(props: {
+	file: LibraryFile;
+	target: Target;
+	onRenamed: (f: LibraryFile) => void;
+	onDeleted: () => void;
+	onStale: () => void;
+	onClose: () => void;
+}) {
 	const api = useConsole();
+	const watch = <T,>(call: Promise<T>): Promise<T> =>
+		call.catch((err: unknown) => {
+			if (err instanceof ApiError && (err.code === "file_not_found" || err.code === "file_changed")) props.onStale();
+			throw err;
+		});
 	const f = props.file;
 	const name = nameOf(f.file);
 	const windows = f.windows ?? [];
@@ -485,12 +565,12 @@ function FilePanel(props: { file: LibraryFile; target: Target; onRenamed: (f: Li
 				<NameSetting
 					name={name}
 					onSave={async (to) => {
-						const renamed = await api.cahut("rename_file", { file: f.file, name: to });
+						const renamed = await watch(api.cahut("rename_file", { file: f.file, name: to }));
 						props.onRenamed({ ...f, ...renamed });
 						return nameOf(renamed.file);
 					}}
 				/>
-				<ReplaceSetting file={f.file} target={props.target} />
+				<ReplaceSetting file={f.file} target={props.target} onFailed={props.onStale} />
 				<Setting
 					title={t.delete}
 					help={t.deleteHelp}
@@ -498,7 +578,7 @@ function FilePanel(props: { file: LibraryFile; target: Target; onRenamed: (f: Li
 					danger
 					ask={t.deleteQuestion(name, windows.length)}
 					onAct={async () => {
-						await api.cahut("delete_file", { file: f.file });
+						await watch(api.cahut("delete_file", { file: f.file, changed_at: f.changed_at }));
 						props.onDeleted();
 						return null;
 					}}
@@ -596,12 +676,20 @@ function NameSetting({ name, onSave }: { name: string; onSave: (name: string) =>
 }
 
 /** Sends another file in place of one. It goes on without its panel: the zone says how far it is. */
-function ReplaceSetting({ file, target }: { file: string; target: Target }) {
+function ReplaceSetting({ file, target, onFailed }: { file: string; target: Target; onFailed: () => void }) {
 	const { list, add } = useUploads(target);
 	const [originals, setOriginals] = useState(false);
-	const [asked, setAsked] = useState(false);
-	const sent = asked ? list.filter((s) => s.replaces === file).at(-1) : undefined;
+	const last = list.filter((s) => s.replaces === file).at(-1);
+	// What an earlier panel ended is said in the zone; what it left on its way
+	// is said here too.
+	const [asked, setAsked] = useState(last !== undefined && isGoing(last));
+	const sent = asked ? last : undefined;
 	const going = sent !== undefined && isGoing(sent);
+	// The file may be gone.
+	const failed = sent?.state === "failed";
+	useEffect(() => {
+		if (failed) onFailed();
+	}, [failed]);
 	return (
 		<div class="setting">
 			<div class="setting__text">
