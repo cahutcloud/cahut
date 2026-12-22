@@ -20,7 +20,6 @@ import (
 	"cahut.cloud/internal/disk"
 	"cahut.cloud/internal/logbook"
 	"cahut.cloud/internal/operation"
-	"cahut.cloud/internal/settings"
 	"cahut.cloud/internal/store"
 )
 
@@ -105,17 +104,21 @@ func (f *fixture) where(t *testing.T, upload string) string {
 // personal Room of olivier, as the disk holds it.
 func (f *fixture) sum(t *testing.T, name string) [32]byte {
 	t.Helper()
-	var uid string
-	err := f.db.Read.QueryRowContext(context.Background(),
-		"SELECT uid FROM library_contents WHERE id = (SELECT content_id FROM library_files WHERE name = ?)", name).Scan(&uid)
+	file, err := f.found(f.olivier, "olivier/"+name)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return sha256.Sum256(f.read(t, file.UID))
+}
+
+// read returns what the disk holds of the content uid.
+func (f *fixture) read(t *testing.T, uid string) []byte {
+	t.Helper()
 	b, err := os.ReadFile(f.s.path(uid))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return sha256.Sum256(b)
+	return b
 }
 
 // refused checks that err is the refusal code.
@@ -350,75 +353,82 @@ func TestFinishTwice(t *testing.T) {
 	}
 }
 
-// leaving is what ends the uploads of camille to the Room marketing, by the
-// refusal that their parts then get.
+// leaving is what ends the uploads of camille to the Room marketing, with
+// the code of the refusal that they then get.
 var leaving = map[string]struct {
 	leave string // in SQL, with the id of camille
-	is    func(error) bool
+	code  string
 }{
-	"out of the Room": {"DELETE FROM room_members WHERE user_id = ? AND room_id = (SELECT id FROM rooms WHERE name = 'marketing')",
-		func(err error) bool { return errors.Is(err, operation.ErrForbidden) }},
-	"disabled": {"UPDATE users SET disabled_at = '2026-12-22T00:00:00.000Z' WHERE id = ?",
-		func(err error) bool { return errors.Is(err, operation.ErrForbidden) }},
-	"suspended": {"UPDATE settings SET suspended_at = '2026-12-22T00:00:00.000Z', suspension_reason = 'Unpaid' WHERE ? > 0",
-		func(err error) bool { return errors.Is(err, settings.ErrSuspended) }},
-	"canceled": {"DELETE FROM library_uploads WHERE user_id = ?",
-		func(err error) bool { return errors.Is(err, errUploadEnded) }},
+	"out of the Room": {"DELETE FROM room_members WHERE user_id = ? AND room_id = (SELECT id FROM rooms WHERE name = 'marketing')", "not_in_room"},
+	"disabled":        {"UPDATE users SET disabled_at = '2026-12-22T00:00:00.000Z' WHERE id = ?", "account_disabled"},
+	"suspended":       {"UPDATE settings SET suspended_at = '2026-12-22T00:00:00.000Z', suspension_reason = 'Unpaid' WHERE ? > 0", "cahut_suspended"},
+	"canceled":        {"DELETE FROM library_uploads WHERE user_id = ?", "upload_ended"},
 }
 
-// inMarketing starts an upload of camille to the Room marketing, which
-// olivier owns.
-func (f *fixture) inMarketing(t *testing.T, size int64) string {
+// marketing makes the Room marketing, which olivier owns and camille is in.
+func (f *fixture) marketing(t *testing.T) {
 	t.Helper()
 	for _, call := range [][2]string{{"create_room", `{"title": "Marketing"}`}, {"add_room_member", `{"room": "marketing", "user": "camille"}`}} {
 		if _, err := f.r.Invoke(context.Background(), call[0], f.olivier, []byte(call[1])); err != nil {
 			t.Fatal(err)
 		}
 	}
+}
+
+// inMarketing makes the Room marketing, and starts an upload of camille to
+// it.
+func (f *fixture) inMarketing(t *testing.T, size int64) string {
+	t.Helper()
+	f.marketing(t)
 	return f.start(t, f.camille, "marketing", "photo.jpg", size)
 }
 
 // TestUploadEndsWithItsPerson checks that whoever left the Room, or was
-// disabled, during an upload adds nothing to it: neither the file, nor one
-// more byte.
+// disabled, during an upload adds nothing to it and replaces nothing in it,
+// and sends not one more byte.
 func TestUploadEndsWithItsPerson(t *testing.T) {
 	for name, tt := range leaving {
 		t.Run(name, func(t *testing.T) {
 			f := setup(t)
-			upload := f.inMarketing(t, 5)
-			f.send(t, upload, 0, []byte("phot"))
+			f.marketing(t)
+			f.add(t, f.olivier, "marketing", "equipe.jpg", "former")
+			before, err := f.found(f.olivier, "marketing/equipe.jpg")
+			if err != nil {
+				t.Fatal(err)
+			}
+			uploads := map[string]StartInput{
+				"a new file":    {Room: "marketing", Name: "photo.jpg", Size: 5},
+				"a replacement": {Replace: "marketing/equipe.jpg", Name: "photo.jpg", Size: 5},
+			}
+			part, whole := map[string]string{}, map[string]string{} // a part of each, and all of it
+			for what, in := range uploads {
+				for sent, to := range map[string]map[string]string{"phot": part, "photo": whole} {
+					out, err := invoke[Started](f, f.camille, "start_upload", in)
+					if err != nil {
+						t.Fatal(err)
+					}
+					f.send(t, out.Upload, 0, []byte(sent))
+					to[what] = out.Upload
+				}
+			}
 			f.exec(t, tt.leave, f.camille.UserID)
-			// Why it is refused comes before what is missing.
-			if _, err := f.finish(FinishInput{Upload: upload}); !tt.is(err) {
-				t.Errorf("finish_upload of a part of it = %v", err)
+			for what := range uploads {
+				_, err := f.finish(FinishInput{Upload: whole[what]})
+				refused(t, err, tt.code)
+				// Why it is refused comes before what is missing.
+				_, err = f.finish(FinishInput{Upload: part[what]})
+				refused(t, err, tt.code)
+				_, err = f.s.Receive(context.Background(), f.db, part[what], 4, strings.NewReader("o"))
+				refused(t, err, tt.code)
+				_, err = f.s.Received(context.Background(), f.db, part[what])
+				refused(t, err, tt.code)
+				refused(t, f.s.ReceiveThumbnail(context.Background(), f.db, part[what], strings.NewReader("jpeg")), tt.code)
 			}
-			if _, err := f.s.Receive(context.Background(), f.db, upload, 4, strings.NewReader("o")); !tt.is(err) {
-				t.Errorf("a part = %v", err)
+			if n := f.count(t, "SELECT count(*) FROM library_files"); n != 1 {
+				t.Errorf("%d files in the library, want the one that was there", n)
 			}
-			if _, err := f.s.Received(context.Background(), f.db, upload); !tt.is(err) {
-				t.Errorf("what was received = %v", err)
-			}
-			if err := f.s.ReceiveThumbnail(context.Background(), f.db, upload, strings.NewReader("jpeg")); !tt.is(err) {
-				t.Errorf("a thumbnail = %v", err)
-			}
-			if n := f.count(t, "SELECT count(*) FROM library_files"); n != 0 {
-				t.Error("the file entered the library")
-			}
-		})
-	}
-}
-
-// TestFinishChecksItsPersonAtTheEnd has the person leave once every byte is
-// there.
-func TestFinishChecksItsPersonAtTheEnd(t *testing.T) {
-	for name, tt := range leaving {
-		t.Run(name, func(t *testing.T) {
-			f := setup(t)
-			upload := f.inMarketing(t, 5)
-			f.send(t, upload, 0, []byte("photo"))
-			f.exec(t, tt.leave, f.camille.UserID)
-			if _, err := f.finish(FinishInput{Upload: upload}); !tt.is(err) || f.count(t, "SELECT count(*) FROM library_files") != 0 {
-				t.Errorf("finish_upload = %v", err)
+			if n := f.count(t, "SELECT content_id FROM library_files"); int64(n) != before.Content || string(f.read(t, before.UID)) != "former" {
+				t.Error("the file was replaced")
 			}
 		})
 	}
@@ -451,7 +461,9 @@ func TestPartStopsWithItsUpload(t *testing.T) {
 				f.exec(t, tt.leave, f.camille.UserID)
 				_, _ = phone.Write(make([]byte, more)) // which the part may refuse to read
 				phone.Close()
-				if got := <-part; !tt.is(got.err) || got.received > PartSize {
+				got := <-part
+				refused(t, got.err, tt.code)
+				if got.received > PartSize {
 					t.Errorf("a part that went on for %d bytes = %d, %v", more, got.received, got.err)
 				}
 				f.exec(t, "UPDATE users SET disabled_at = NULL")
@@ -673,6 +685,8 @@ func TestLibraryIsFull(t *testing.T) {
 	_, err := f.tryStart(f.olivier, "", "photo.jpg", 5)
 	refused(t, err, "library_full")
 	f.start(t, f.camille, "", "photo.jpg", 5) // another library
+	// Replacing a file takes no place.
+	f.replace(t, f.olivier, "olivier/1.jpg", "photo.jpg", "newer")
 
 	// An upload that ends keeps its place, and one that is canceled gives it.
 	f.send(t, last, 0, []byte("photo"))

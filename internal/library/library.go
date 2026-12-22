@@ -47,6 +47,7 @@ func NewService(dir, base, console string, key []byte) *Service {
 
 // Register adds the operations of the library to r.
 func (s *Service) Register(r *operation.Registry) {
+	s.registerFiles(r)
 	s.registerUploads(r)
 }
 

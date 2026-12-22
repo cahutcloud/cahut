@@ -1,6 +1,7 @@
 package library
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -56,6 +57,7 @@ type StartInput struct {
 	Room      string `json:"room,omitempty" jsonschema:"the Room whose library gets the file: the personal Room when it is empty"`
 	Name      string `json:"name" jsonschema:"the name of the file, such as team.jpg: a name that is taken becomes team-2.jpg"`
 	Size      int64  `json:"size" jsonschema:"its size in bytes, 500 MB at most"`
+	Replace   string `json:"replace,omitempty" jsonschema:"the file whose place it takes, as room/name: that file keeps its name, and the Windows that show it stay as they are"`
 	Originals bool   `json:"originals,omitempty" jsonschema:"keep the file as it is, with where it was taken"`
 }
 
@@ -92,7 +94,7 @@ func (s *Service) registerUploads(r *operation.Registry) {
 		Name:  "start_upload",
 		Title: "Start sending a file",
 		Description: "Start sending a file to the library of a Room. Send its bytes in parts to the address of the upload, " +
-			"then call finish_upload: the file enters the library only then. An upload left unfinished is erased after 24 hours.",
+			"then call finish_upload: the file enters the library, or replaces another, only then. An upload left unfinished is erased after 24 hours.",
 		PeopleOnly: true,
 		Run:        s.start,
 	})
@@ -123,16 +125,22 @@ func (s *Service) start(ctx context.Context, c *operation.Call, in StartInput) (
 	if c.Actor.UserID == 0 {
 		return Started{}, operation.Invalidf("start_upload acts for a person, and the administrator is not one")
 	}
-	name := in.Room
-	if name == "" {
-		name = c.Actor.Handle // the personal Room bears it
+	file := announced{name: in.Name, size: in.Size, originals: in.Originals}
+	var to room.Access
+	var err error
+	if in.Replace == "" {
+		c.Log(roomOf(c, in.Room), "")
+		to, err = room.Require(ctx, c, roomOf(c, in.Room), room.Member)
+	} else {
+		to, file.replaces, err = change(ctx, c, in.Replace)
+		if err == nil && in.Room != "" && in.Room != to.Name {
+			err = operation.Invalidf("room %q: the file to replace is in the Room %s, where the new one goes", in.Room, to.Name)
+		}
 	}
-	c.Log(name, "")
-	to, err := room.Require(ctx, c, name, room.Member)
 	if err != nil {
 		return Started{}, err
 	}
-	return s.begin(ctx, c, to, sender{user: c.Actor.UserID}, announced{name: in.Name, size: in.Size, originals: in.Originals})
+	return s.begin(ctx, c, to, sender{user: c.Actor.UserID}, file)
 }
 
 // sender is who sends a file: a person, by themselves or through the upload
@@ -146,17 +154,23 @@ type sender struct {
 
 // announced is a file that is about to come.
 type announced struct {
-	name      string
+	name      string // of a replacement, it gives the type only, and may be empty
 	size      int64
 	originals bool
+	replaces  Found // the file whose place it takes, if any
 }
 
 // begin starts the upload of a file to the library of the Room to, which
 // the caller checked that from may fill.
 func (s *Service) begin(ctx context.Context, c *operation.Call, to room.Access, from sender, file announced) (Started, error) {
-	name := cleanName(file.name)
+	old := file.replaces
+	name := cleanName(cmp.Or(file.name, old.Name))
 	c.InRoom(to.ID)
-	c.Log(to.Name+"/"+name, settings.Bytes(file.size))
+	if old.ID == 0 {
+		c.Log(to.Name+"/"+name, settings.Bytes(file.size))
+	} else {
+		c.Log(to.Name+"/"+old.Name, inPlace(file.size, old.Size))
+	}
 	switch {
 	case file.size <= 0:
 		return Started{}, errFileEmpty
@@ -170,7 +184,7 @@ func (s *Service) begin(ctx context.Context, c *operation.Call, to room.Access, 
 	if err != nil {
 		return Started{}, err
 	}
-	if files >= MaxFiles {
+	if files >= MaxFiles && old.ID == 0 { // a replacement takes no place
 		return Started{}, errLibraryFull
 	}
 	if err := disk.Check(s.dir, file.size); err != nil {
@@ -192,13 +206,19 @@ func (s *Service) begin(ctx context.Context, c *operation.Call, to room.Access, 
 	}
 	secret := credential.Token("")
 	_, err = c.Tx.ExecContext(ctx, `
-		INSERT INTO library_uploads (hash, content_id, room_id, user_id, name, originals, token_id, connection_id, client, link, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, nullif(?, 0), nullif(?, 0), ?, ?, ?)`,
-		credential.Hash(secret), content, to.ID, from.user, name, file.originals, from.token, from.conn, from.client, from.link, store.FormatTime(c.Now))
+		INSERT INTO library_uploads (hash, content_id, room_id, user_id, name, replaces, originals, token_id, connection_id, client, link, created_at)
+		VALUES (?, ?, ?, ?, ?, nullif(?, 0), ?, nullif(?, 0), nullif(?, 0), ?, ?, ?)`,
+		credential.Hash(secret), content, to.ID, from.user, name, old.ID, file.originals, from.token, from.conn, from.client, from.link, store.FormatTime(c.Now))
 	if err != nil {
 		return Started{}, err
 	}
 	return Started{Upload: secret, Part: PartSize}, nil
+}
+
+// inPlace is what the Logbook says of a file of size bytes that takes the
+// place of one of former bytes.
+func inPlace(size, former int64) string {
+	return settings.Bytes(size) + ", in place of " + settings.Bytes(former)
 }
 
 // create makes the file of the content uid, empty.
@@ -220,7 +240,8 @@ type upload struct {
 	roomName string
 	user     int64
 	handle   string
-	name     string // which its file takes if it is free
+	name     string // which its file takes if it is free, or that of the file that it replaces
+	replaces int64  // the file whose place it takes, which is there: without it, the upload is not
 	file     int64  // what it became, once it ended
 	content  int64  // zero once it ended
 	uid      string // of its content
@@ -236,10 +257,11 @@ func (u upload) ended() bool {
 func find(ctx context.Context, q account.RowQuerier, secret string) (upload, error) {
 	u := upload{hash: credential.Hash(secret)}
 	err := q.QueryRowContext(ctx, `
-		SELECT u.room_id, r.name, u.user_id, p.handle, u.name, coalesce(u.file_id, 0), coalesce(u.content_id, 0), coalesce(c.uid, ''), coalesce(c.size, 0)
+		SELECT u.room_id, r.name, u.user_id, p.handle, coalesce(o.name, u.name), coalesce(u.replaces, 0),
+			coalesce(u.file_id, 0), coalesce(u.content_id, 0), coalesce(c.uid, ''), coalesce(c.size, 0)
 		FROM library_uploads u JOIN rooms r ON r.id = u.room_id JOIN users p ON p.id = u.user_id
-		LEFT JOIN library_contents c ON c.id = u.content_id
-		WHERE u.hash = ?`, u.hash).Scan(&u.room, &u.roomName, &u.user, &u.handle, &u.name, &u.file, &u.content, &u.uid, &u.size)
+		LEFT JOIN library_files o ON o.id = u.replaces LEFT JOIN library_contents c ON c.id = u.content_id
+		WHERE u.hash = ?`, u.hash).Scan(&u.room, &u.roomName, &u.user, &u.handle, &u.name, &u.replaces, &u.file, &u.content, &u.uid, &u.size)
 	if errors.Is(err, sql.ErrNoRows) {
 		return upload{}, errUploadEnded
 	}
@@ -271,7 +293,7 @@ func (u upload) check(ctx context.Context, tx *sql.Tx) error {
 	var member bool
 	err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM room_members WHERE room_id = ? AND user_id = ?)", u.room, u.user).Scan(&member)
 	if err == nil && !member {
-		err = operation.Forbiddenf("you are not in the Room %s any more: its owners can add you", u.roomName)
+		err = room.NotMember(room.OtherRoom{Room: u.roomName})
 	}
 	return err
 }
@@ -601,15 +623,7 @@ func (s *Service) finish(ctx context.Context, c *operation.Call, in FinishInput)
 		return Added{File: f}, err
 	}
 
-	name, err := freeName(ctx, c.Tx, u.room, u.name)
-	if err != nil {
-		return Added{}, err
-	}
-	var id int64
-	err = c.Tx.QueryRowContext(ctx, `
-		INSERT INTO library_files (room_id, name, name_key, content_id, added_by, client, link, changed_at)
-		SELECT room_id, ?, ?, content_id, user_id, client, link, ? FROM library_uploads WHERE hash = ? RETURNING id`,
-		name, nameKey(name), store.FormatTime(c.Now), u.hash).Scan(&id)
+	id, former, err := enter(ctx, c, u)
 	if err != nil {
 		return Added{}, err
 	}
@@ -624,8 +638,42 @@ func (s *Service) finish(ctx context.Context, c *operation.Call, in FinishInput)
 		return Added{}, err
 	}
 	f, err := describe(ctx, c.Tx, id)
+	if err != nil {
+		return Added{}, err
+	}
 	c.Log(f.File, settings.Bytes(f.Size))
+	if u.replaces != 0 {
+		c.Log(f.File, inPlace(f.Size, former))
+		err = s.Collect(ctx, c) // the former content, unless a Window shows it
+	}
 	return Added{File: f}, err
+}
+
+// enter puts in the library of its Room what the upload u sent, and returns
+// the file that it became: a new one, or the one that it replaces, with the
+// size that this one had. A replacement leaves the file its name, which may
+// be another than when the upload began, and takes the place of what the
+// file holds now: of two at once, the last to end stays.
+func enter(ctx context.Context, c *operation.Call, u upload) (id, former int64, err error) {
+	if u.replaces != 0 {
+		err = c.Tx.QueryRowContext(ctx, "SELECT size FROM library_contents WHERE id = (SELECT content_id FROM library_files WHERE id = ?)", u.replaces).Scan(&former)
+		if err != nil {
+			return 0, 0, err
+		}
+		_, err = c.Tx.ExecContext(ctx, `
+			UPDATE library_files SET content_id = u.content_id, added_by = u.user_id, client = u.client, link = u.link, changed_at = ?
+			FROM library_uploads u WHERE u.hash = ? AND library_files.id = u.replaces`, store.FormatTime(c.Now), u.hash)
+		return u.replaces, former, err
+	}
+	name, err := freeName(ctx, c.Tx, u.room, u.name)
+	if err != nil {
+		return 0, 0, err
+	}
+	err = c.Tx.QueryRowContext(ctx, `
+		INSERT INTO library_files (room_id, name, name_key, content_id, added_by, client, link, changed_at)
+		SELECT room_id, ?, ?, content_id, user_id, client, link, ? FROM library_uploads WHERE hash = ? RETURNING id`,
+		name, nameKey(name), store.FormatTime(c.Now), u.hash).Scan(&id)
+	return id, 0, err
 }
 
 // What a browser may say of a video, beyond which it makes no sense.

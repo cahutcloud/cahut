@@ -149,7 +149,7 @@ func Check(ctx context.Context, tx *sql.Tx, userID int64) (bool, error) {
 		return false, err
 	}
 	if disabled.Valid {
-		return false, operation.Forbiddenf("this person is disabled: an administrator of the Cahut can enable them again")
+		return false, errDisabled
 	}
 	return role == Admin, nil
 }

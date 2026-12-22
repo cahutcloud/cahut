@@ -138,6 +138,7 @@ Title: Add a member to a Room. Annotations: `readOnlyHint: false`, `destructiveH
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
 | `created_at` | string | yes |  |
+| `files` | integer | yes | how many files the library of the Room holds |
 | `kind` | string | yes | personal or team |
 | `members` | integer | yes | how many people are in the Room |
 | `name` | string | yes | the Room's name, first part of its address |
@@ -165,6 +166,10 @@ Title: Add a member to a Room. Annotations: `readOnlyHint: false`, `destructiveH
     "description": {
       "description": "what the Room is, in a sentence or two; absent when it has none",
       "type": "string"
+    },
+    "files": {
+      "description": "how many files the library of the Room holds",
+      "type": "integer"
     },
     "home": {
       "description": "the Window shown at the Room's address, in place of the list of its Windows; empty when the address lists them",
@@ -233,6 +238,7 @@ Title: Add a member to a Room. Annotations: `readOnlyHint: false`, `destructiveH
     "members",
     "windows",
     "created_at",
+    "files",
     "people"
   ],
   "type": "object"
@@ -1880,6 +1886,7 @@ Title: Describe a Room. Annotations: `readOnlyHint: true`, `destructiveHint: fal
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
 | `created_at` | string | yes |  |
+| `files` | integer | yes | how many files the library of the Room holds |
 | `kind` | string | yes | personal or team |
 | `members` | integer | yes | how many people are in the Room |
 | `name` | string | yes | the Room's name, first part of its address |
@@ -1907,6 +1914,10 @@ Title: Describe a Room. Annotations: `readOnlyHint: true`, `destructiveHint: fal
     "description": {
       "description": "what the Room is, in a sentence or two; absent when it has none",
       "type": "string"
+    },
+    "files": {
+      "description": "how many files the library of the Room holds",
+      "type": "integer"
     },
     "home": {
       "description": "the Window shown at the Room's address, in place of the list of its Windows; empty when the address lists them",
@@ -1975,6 +1986,7 @@ Title: Describe a Room. Annotations: `readOnlyHint: true`, `destructiveHint: fal
     "members",
     "windows",
     "created_at",
+    "files",
     "people"
   ],
   "type": "object"
@@ -4917,6 +4929,7 @@ Title: Remove a member from a Room. Annotations: `readOnlyHint: false`, `destruc
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
 | `created_at` | string | yes |  |
+| `files` | integer | yes | how many files the library of the Room holds |
 | `kind` | string | yes | personal or team |
 | `members` | integer | yes | how many people are in the Room |
 | `name` | string | yes | the Room's name, first part of its address |
@@ -4944,6 +4957,10 @@ Title: Remove a member from a Room. Annotations: `readOnlyHint: false`, `destruc
     "description": {
       "description": "what the Room is, in a sentence or two; absent when it has none",
       "type": "string"
+    },
+    "files": {
+      "description": "how many files the library of the Room holds",
+      "type": "integer"
     },
     "home": {
       "description": "the Window shown at the Room's address, in place of the list of its Windows; empty when the address lists them",
@@ -5012,6 +5029,7 @@ Title: Remove a member from a Room. Annotations: `readOnlyHint: false`, `destruc
     "members",
     "windows",
     "created_at",
+    "files",
     "people"
   ],
   "type": "object"
@@ -6832,6 +6850,7 @@ Title: Choose the home page of a Room. Annotations: `readOnlyHint: false`, `dest
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
 | `created_at` | string | yes |  |
+| `files` | integer | yes | how many files the library of the Room holds |
 | `kind` | string | yes | personal or team |
 | `members` | integer | yes | how many people are in the Room |
 | `name` | string | yes | the Room's name, first part of its address |
@@ -6859,6 +6878,10 @@ Title: Choose the home page of a Room. Annotations: `readOnlyHint: false`, `dest
     "description": {
       "description": "what the Room is, in a sentence or two; absent when it has none",
       "type": "string"
+    },
+    "files": {
+      "description": "how many files the library of the Room holds",
+      "type": "integer"
     },
     "home": {
       "description": "the Window shown at the Room's address, in place of the list of its Windows; empty when the address lists them",
@@ -6927,6 +6950,7 @@ Title: Choose the home page of a Room. Annotations: `readOnlyHint: false`, `dest
     "members",
     "windows",
     "created_at",
+    "files",
     "people"
   ],
   "type": "object"
@@ -6988,6 +7012,7 @@ Title: Change a role in a Room. Annotations: `readOnlyHint: false`, `destructive
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
 | `created_at` | string | yes |  |
+| `files` | integer | yes | how many files the library of the Room holds |
 | `kind` | string | yes | personal or team |
 | `members` | integer | yes | how many people are in the Room |
 | `name` | string | yes | the Room's name, first part of its address |
@@ -7015,6 +7040,10 @@ Title: Change a role in a Room. Annotations: `readOnlyHint: false`, `destructive
     "description": {
       "description": "what the Room is, in a sentence or two; absent when it has none",
       "type": "string"
+    },
+    "files": {
+      "description": "how many files the library of the Room holds",
+      "type": "integer"
     },
     "home": {
       "description": "the Window shown at the Room's address, in place of the list of its Windows; empty when the address lists them",
@@ -7083,6 +7112,7 @@ Title: Change a role in a Room. Annotations: `readOnlyHint: false`, `destructive
     "members",
     "windows",
     "created_at",
+    "files",
     "people"
   ],
   "type": "object"
@@ -8011,6 +8041,7 @@ Title: Retitle and describe a Room. Annotations: `readOnlyHint: false`, `destruc
 | Field | Type | Always present | Description |
 | --- | --- | --- | --- |
 | `created_at` | string | yes |  |
+| `files` | integer | yes | how many files the library of the Room holds |
 | `kind` | string | yes | personal or team |
 | `members` | integer | yes | how many people are in the Room |
 | `name` | string | yes | the Room's name, first part of its address |
@@ -8038,6 +8069,10 @@ Title: Retitle and describe a Room. Annotations: `readOnlyHint: false`, `destruc
     "description": {
       "description": "what the Room is, in a sentence or two; absent when it has none",
       "type": "string"
+    },
+    "files": {
+      "description": "how many files the library of the Room holds",
+      "type": "integer"
     },
     "home": {
       "description": "the Window shown at the Room's address, in place of the list of its Windows; empty when the address lists them",
@@ -8106,6 +8141,7 @@ Title: Retitle and describe a Room. Annotations: `readOnlyHint: false`, `destruc
     "members",
     "windows",
     "created_at",
+    "files",
     "people"
   ],
   "type": "object"

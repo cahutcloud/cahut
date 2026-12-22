@@ -18,6 +18,9 @@ func TestCleanName(t *testing.T) {
 		"e\u0301quipe.jpg":                 "équipe.jpg", // as macOS writes it
 		strings.Repeat("é", 150) + ".jpeg": strings.Repeat("é", 125) + ".jpeg",
 
+		// A name that is cut ends with something to see, as any other.
+		strings.Repeat("a", 254) + " b": strings.Repeat("a", 254),
+
 		// What nobody sees may show a name for another, or hide a text that
 		// an AI reads.
 		"a\u202Egpj.exe":           "agpj.exe",
@@ -36,6 +39,34 @@ func TestCleanName(t *testing.T) {
 	} {
 		if got := cleanName(name); got != want {
 			t.Errorf("cleanName(%q) = %q, want %q", name, got, want)
+		}
+		// A file is found by the name that the library gave it.
+		if again := cleanName(want); again != want {
+			t.Errorf("cleanName(%q) = %q, and not itself", want, again)
+		}
+	}
+}
+
+// TestNameKey says which names are the same in a library: those that differ
+// by their case or their Unicode form, letter for letter and in no
+// particular language.
+func TestNameKey(t *testing.T) {
+	for _, tt := range []struct {
+		a, b string
+		same bool
+	}{
+		{"Équipe.JPG", "équipe.jpg", true},
+		{"E\u0301quipe.jpg", "équipe.jpg", true},
+		{"J\u030C.txt", "\u01F0.txt", true}, // composed in lowercase only
+		{"İstanbul.jpg", "istanbul.jpg", true},
+		{"I\u0307stanbul.jpg", "istanbul.jpg", true},
+		{"STRAẞE.jpg", "straße.jpg", true},
+		{"strasse.jpg", "straße.jpg", false},
+		{"ısı.jpg", "isi.jpg", false},
+		{"equipe.jpg", "équipe.jpg", false},
+	} {
+		if same := nameKey(tt.a) == nameKey(tt.b); same != tt.same {
+			t.Errorf("%q and %q are the same name: %t, want %t", tt.a, tt.b, same, tt.same)
 		}
 	}
 }

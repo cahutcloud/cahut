@@ -50,6 +50,27 @@ type Access struct {
 	Role  string // the role in the Room of the person the call acts for; empty when they are not in it
 }
 
+// The refusals of who does not reach a Room, which people meet when they left
+// it while a page of the console still shows it.
+var (
+	errNotFound = operation.NewRefusalOf[NamedRoom]("room_not_found", operation.ErrNotFound,
+		"no Room {room} among yours")
+	// NotMember refuses the work of a Room to who is not in it. The uploads
+	// of files give it too, from this package, which theirs imports.
+	NotMember = operation.NewRefusalOf[OtherRoom]("not_in_room", operation.ErrForbidden,
+		"you are not in the Room {room}: its owners can add you")
+)
+
+// NamedRoom fills the refusal of a Room that the person does not see.
+type NamedRoom struct {
+	Room operation.Quoted `json:"room" jsonschema:"the Room, as the call named it"`
+}
+
+// OtherRoom fills the refusal of a Room that the person is not in.
+type OtherRoom struct {
+	Room string `json:"room" jsonschema:"the name of the Room"`
+}
+
 // Find returns the Room called name, with the role in it of the person the
 // call acts for. A Room that the caller may not see answers as one that does
 // not exist. Administrators see every Room.
@@ -61,7 +82,7 @@ func Find(ctx context.Context, c *operation.Call, name string) (Access, error) {
 		LEFT JOIN room_members m ON m.room_id = r.id AND m.user_id = ?
 		WHERE r.name = ?`, c.Actor.UserID, name).Scan(&a.ID, &a.Name, &a.Title, &a.Kind, &role)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !role.Valid && !c.Admin {
-		return Access{}, operation.NotFoundf("no Room %q among yours", name)
+		return Access{}, errNotFound(NamedRoom{Room: operation.Quoted(name)})
 	}
 	if err != nil {
 		return Access{}, err
@@ -86,7 +107,7 @@ func Require(ctx context.Context, c *operation.Call, name, role string) (Access,
 	case role == Owner && (a.Role == Owner || c.Admin):
 	case role == Member && a.Role != "":
 	case a.Role == "":
-		return Access{}, operation.Forbiddenf("you are not in the Room %s: its owners can add you", a.Name)
+		return Access{}, NotMember(OtherRoom{Room: a.Name})
 	default:
 		return Access{}, operation.Forbiddenf("only the owners of the Room %s, and the administrators of the Cahut, can do this", a.Name)
 	}
@@ -359,6 +380,7 @@ type GetInput struct {
 // Detail is the output of get_room.
 type Detail struct {
 	Room
+	Files  int      `json:"files" jsonschema:"how many files the library of the Room holds"`
 	People []Person `json:"people" jsonschema:"the people in the Room, owners first"`
 }
 
@@ -395,8 +417,8 @@ func detail(ctx context.Context, c *operation.Call, a Access) (Detail, error) {
 	var created string
 	var home sql.NullString
 	err := c.Tx.QueryRowContext(ctx, `
-		SELECT r.description, r.created_at, `+windowCount+`, `+homeName+`
-		FROM rooms r WHERE r.id = ?2`, c.Actor.UserID, a.ID).Scan(&d.Description, &created, &d.Windows, &home)
+		SELECT r.description, r.created_at, `+windowCount+`, `+homeName+`, (SELECT count(*) FROM library_files WHERE room_id = r.id)
+		FROM rooms r WHERE r.id = ?2`, c.Actor.UserID, a.ID).Scan(&d.Description, &created, &d.Windows, &home, &d.Files)
 	if err != nil {
 		return Detail{}, err
 	}

@@ -85,6 +85,8 @@ A refusal that people meet in the console gives its code too, which never change
 | `every_window_too_long` |  | A skill for every Window holds a SKILL.md of 16 KiB at most, since AIs receive it whole when they publish a Window: shorten it, and move the details into its files, which it names |
 | `every_window_too_many` |  | Three skills of this Cahut are for every Window, the most it may: take the mark off one of them before you give it to another |
 | `file_empty` |  | This file is empty: a library takes files that hold something |
+| `file_name_taken` | `name`, `room` | Name {name} is taken in the library of the Room {room}: choose another |
+| `file_not_found` | `file` | No file {file}: list_files gives the names of the files of a Room |
 | `file_too_large` |  | This file is too large: a file of a library holds 500 MB at most |
 | `handle_invalid` | `handle` | Handle {handle}: use 2 to 32 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or a digit |
 | `handle_knocks_waiting` |  | Knocks wait for you: answer them before you change your handle, since they name the addresses of your personal Room |
@@ -112,6 +114,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `no_mail` |  | This Cahut sends no e-mail: an administrator of the Cahut sets its relay first, on the page E-mail of the console |
 | `no_mail_to_invite` |  | This Cahut sends no e-mail: give them the address of the Window yourself, with its Key if it has one |
 | `no_password_link` |  | This Cahut sends no e-mail: an administrator of the Cahut can give you a new link |
+| `not_in_room` | `room` | You are not in the Room {room}: its owners can add you |
 | `password_too_long` | `length`, `limit` | The password has {length} characters: use at most {limit} |
 | `password_too_short` | `length`, `limit` | The password has {length} characters: use at least {limit} |
 | `report_decided` | `report` | Report {report} is decided already: list_reports gives those that wait |
@@ -122,6 +125,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `room_name_unavailable` | `name` | Name {name} is not available: choose another |
 | `room_name_yours` | `name` | You already have a Room {name}: choose another name |
 | `room_needs_an_owner` | `room` | The Room {room} needs an owner: make another person one first |
+| `room_not_found` | `room` | No Room {room} among yours |
 | `server_account_disabled` |  | This account is disabled: another administrator of the server can enable it |
 | `server_activation_link_gone` |  | This activation link is unknown, used or expired: ask another administrator of the server for a new one, or run cahut admin link on the server |
 | `session_ended` |  | Invalid or ended session |
@@ -191,6 +195,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `POST /console/api/create_token` | Any person | yes |
 | `POST /console/api/create_user` | Administrators of the Cahut | yes |
 | `POST /console/api/delete_account` | Any person | yes |
+| `POST /console/api/delete_file` | Any person | yes |
 | `POST /console/api/delete_room` | Any person | yes |
 | `POST /console/api/delete_skill` | Any person | yes |
 | `POST /console/api/delete_user` | Administrators of the Cahut | yes |
@@ -217,6 +222,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `POST /console/api/import_skill` | Any person | yes |
 | `POST /console/api/invite_to_window` | Any person | yes |
 | `POST /console/api/list_connected_ais` | Any person | yes |
+| `POST /console/api/list_files` | Any person | yes |
 | `POST /console/api/list_invitations` | Any person | yes |
 | `POST /console/api/list_knocks` | Any person | yes |
 | `POST /console/api/list_logbook` | Any person | yes |
@@ -236,6 +242,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `POST /console/api/query_window_data` | Any person | yes |
 | `POST /console/api/reinstate_window` | Administrators of the Cahut | yes |
 | `POST /console/api/remove_room_member` | Any person | yes |
+| `POST /console/api/rename_file` | Any person | yes |
 | `POST /console/api/rename_window` | Any person | yes |
 | `POST /console/api/report_window` | Anyone, to sign in | no |
 | `POST /console/api/request_password_link` | Anyone, to sign in | no |
