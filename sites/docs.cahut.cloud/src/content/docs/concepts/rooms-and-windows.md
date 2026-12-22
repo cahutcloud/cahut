@@ -139,6 +139,7 @@ Access-Control-Allow-Origin: *
 X-Content-Type-Options: nosniff
 Referrer-Policy: strict-origin-when-cross-origin
 Cache-Control: no-cache
+ETag: "9d2c7a41f0b8e6355a1c04de72f98b63"
 ```
 
 The files of a protected Window, in their frame, carry `Referrer-Policy: no-referrer` instead. The `sandbox` directive, without `allow-same-origin`, gives the page an opaque origin:
@@ -147,6 +148,8 @@ The files of a protected Window, in their frame, carry `Referrer-Policy: no-refe
 - `localStorage`, `sessionStorage`, IndexedDB and `document.cookie` throw a `SecurityError`. A page keeps its state in memory, in its address, or in the [data of its Window](/concepts/data/).
 - Scripts, forms, dialogs, downloads, and links that open in a new tab keep working.
 - Module scripts, `fetch` calls and web fonts become cross-origin requests. `Access-Control-Allow-Origin: *` lets them load the files of the Window, without credentials.
+
+Browsers keep these files, and ask the Cahut at each visit whether they still hold. The `ETag` changes with the version, so a reader gets a new version, or the one a rollback puts back, at their next visit. Cahut sends no `Last-Modified`: a page that shows its date writes it, since `document.lastModified` gives the time of the visit.
 
 ## What a Window declares
 
