@@ -133,6 +133,13 @@ type Op[In, Out any] struct {
 	PeopleOnly bool
 	// Visitors may call the operation before they sign in: it signs them in.
 	Visitors bool
+	// PerFile operations of Visitors are called once for each file that
+	// someone sends, by whoever holds the secret of its upload. The API
+	// limits them by address with the parts of the files, and not with the
+	// sign-ins. A call refused before Call.Identify named anyone leaves
+	// nothing in the Logbook: the secrets that someone makes up would fill
+	// it. See docs/adr/0067-a-library-of-files-in-each-room.md.
+	PerFile bool
 	// LargeRequest operations take a larger call on the API of the console,
 	// such as import_skill, whose zip is 4 MiB at most. See
 	// docs/adr/0064-the-skills-of-a-cahut.md.
@@ -197,6 +204,7 @@ type Info struct {
 	InIndividual Level
 	PeopleOnly   bool
 	Visitors     bool
+	PerFile      bool
 	LargeRequest bool
 	KnockFirst   bool
 	KnocksWhen   string
@@ -539,6 +547,7 @@ func (op *Op[In, Out]) info() Info {
 		InIndividual:   op.InIndividual,
 		PeopleOnly:     op.PeopleOnly,
 		Visitors:       op.Visitors,
+		PerFile:        op.PerFile,
 		LargeRequest:   op.LargeRequest,
 		KnockFirst:     op.KnockFirst,
 		KnocksWhen:     op.KnocksWhen,
@@ -688,7 +697,7 @@ func (r *Registry) transact(ctx context.Context, db *sql.DB, info Info, c *Call,
 // fail logs a refused or failed call, outside any transaction of the call,
 // and returns err.
 func (r *Registry) fail(ctx context.Context, info Info, c *Call, logged bool, err error) error {
-	if !logged {
+	if !logged || info.PerFile && c.Actor.Kind == Visitor && c.as == "" {
 		return err
 	}
 	if lerr := logbook.Write(ctx, r.db.Write, r.entry(info, c, err)); lerr != nil {

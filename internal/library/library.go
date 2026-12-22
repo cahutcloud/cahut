@@ -5,11 +5,24 @@
 // docs/adr/0067-a-library-of-files-in-each-room.md.
 package library
 
-import "time"
+import (
+	"time"
 
-// UploadTTL is how long an upload may last: what it sent goes after that,
-// when it did not end.
-const UploadTTL = 24 * time.Hour
+	"cahut.cloud/internal/operation"
+)
+
+// Limits of a library.
+const (
+	MaxFile  = 500_000_000 // bytes of a file: 500 MB, in the decimal units that the console shows
+	MaxFiles = 2000        // files of a library, those on their way included
+
+	// UploadTTL is how long an upload may last: what it sent goes after
+	// that, when it did not end.
+	UploadTTL = 24 * time.Hour
+	// PartSize is how much of a file its sender gives in one request, and
+	// how much arrives between two looks at the free space of the disk.
+	PartSize = 8 << 20
+)
 
 // Service runs the operations of the library and knows where its files live.
 type Service struct {
@@ -17,6 +30,7 @@ type Service struct {
 	base    string
 	console string
 	key     []byte
+	writers writers
 }
 
 // NewService returns a service that keeps the files of the library under
@@ -25,6 +39,11 @@ type Service struct {
 // empty. It signs with key those that open something.
 func NewService(dir, base, console string, key []byte) *Service {
 	return &Service{dir: dir, base: base, console: console, key: key}
+}
+
+// Register adds the operations of the library to r.
+func (s *Service) Register(r *operation.Registry) {
+	s.registerUploads(r)
 }
 
 // Dir returns the folder of the library.

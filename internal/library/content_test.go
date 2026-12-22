@@ -45,6 +45,7 @@ func setup(t *testing.T) *fixture {
 	}
 	account.Register(f.r)
 	room.Register(f.r)
+	f.s.Register(f.r)
 	for _, handle := range []string{"olivier", "camille"} {
 		u, err := operation.Do(ctx, f.r, account.CreateUser, admin, account.CreateUserInput{Handle: handle, Name: handle})
 		if err != nil {
@@ -222,6 +223,7 @@ func TestForget(t *testing.T) {
 	orphan, young := address.NewID(), address.NewID()
 	f.put(t, orphan, old)
 	f.put(t, orphan+".thumb", old)
+	f.put(t, address.NewID()+".first", old)
 	f.put(t, young, recent)
 	f.put(t, "notes.txt", old) // not a content of the library: Cahut leaves it
 
@@ -229,8 +231,8 @@ func TestForget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 2 {
-		t.Errorf("Forget = %d, want 2: the content of the upload, and the file without a row", n)
+	if n != 3 {
+		t.Errorf("Forget = %d, want 3: the content of the upload, and the two without a row", n)
 	}
 	want := append(withThumbs(ofUnder, ofFile), young, "notes.txt")
 	slices.Sort(want)

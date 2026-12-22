@@ -121,6 +121,7 @@ func Open(ctx context.Context, cfg Config) (*Cahut, error) {
 		return moderation.FrameOpens(ctx, q, f, now, cfg.AdminSessionLasts)
 	}
 	w.Register(r)
+	files.Register(r)
 	moderation.Register(r, frameKey)
 	skill.Register(r, plugins.SkillFS())
 	auth := oauth.New(db, r, oauth.Config{

@@ -169,6 +169,26 @@ export interface AddDomainInput {
   admin?: FirstAdmin;
 }
 
+export interface Added {
+  /** its Room and its name, as from_file takes it */
+  file: string;
+  type: string;
+  size: number;
+  width?: number;
+  height?: number;
+  /** seconds */
+  duration?: number;
+  /** heic or hevc: most browsers do not show it */
+  warning?: string;
+  /** it may still say where it was taken */
+  located?: boolean;
+  changed_at: string;
+  /** the Windows that show it */
+  windows?: string[];
+  /** the Windows that show the file that this one replaced */
+  outdated?: string[];
+}
+
 export interface Addressee {
   /** the recipient, as the invitation names them */
   to: string;
@@ -251,6 +271,13 @@ export interface CahutDomain {
   /** the domain, as the console of the server named it */
   domain: string;
 }
+
+export interface CancelInput {
+  /** the secret of the upload */
+  upload: string;
+}
+
+export type Canceled = Record<string, never>;
 
 export interface CatalogPreview {
   /** what the description of find_skills carries after its own words; empty when the Cahut has no skills, or is individual */
@@ -620,6 +647,17 @@ export interface FindInput {
   query?: string;
 }
 
+export interface FinishInput {
+  /** the secret of the upload */
+  upload: string;
+  /** the width of a video in pixels, as the browser reads it */
+  width?: number;
+  /** its height */
+  height?: number;
+  /** its duration in seconds */
+  duration?: number;
+}
+
 export interface FirstAdmin {
   handle: string;
   name: string;
@@ -844,6 +882,13 @@ export interface Length {
   length: number;
   /** the fewest, or the most, it may have */
   limit: number;
+}
+
+export interface LibraryStarted {
+  /** the secret of the upload, which sends its parts and ends it */
+  upload: string;
+  /** how many bytes to send in one part */
+  part_size: number;
 }
 
 export interface Limit {
@@ -1588,6 +1633,11 @@ export interface ServerSession {
   admin: Admin;
 }
 
+export interface ServerStarted {
+  /** the domain of the Cahut */
+  domain: string;
+}
+
 export interface ServiceTokenInfo {
   id: number;
   name: string;
@@ -1882,9 +1932,15 @@ export interface SkillGetInput {
   file?: string;
 }
 
-export interface Started {
-  /** the domain of the Cahut */
-  domain: string;
+export interface StartInput {
+  /** the Room whose library gets the file: the personal Room when it is empty */
+  room?: string;
+  /** the name of the file, such as team.jpg: a name that is taken becomes team-2.jpg */
+  name: string;
+  /** its size in bytes, 500 MB at most */
+  size: number;
+  /** keep the file as it is, with where it was taken */
+  originals?: boolean;
 }
 
 export interface Summary {
@@ -2234,6 +2290,8 @@ export interface CahutOperations {
   approve_knock: { input: AnswerInput; output: Answer };
   /** Run a query of the declaration of a Window, for a page of that Window. */
   call_window_query: { input: PageDataInput; output: PageData };
+  /** Stop an upload that has not ended, and erase what it sent. */
+  cancel_upload: { input: CancelInput; output: Canceled };
   /** Change your e-mail address: a link goes to the new one, which replaces yours once you use the link, within 24 hours, and your old address gets a notice. An empty address removes yours at once. */
   change_email: { input: ChangeEmailInput; output: EmailChanged };
   /** Change your handle, with which you sign in. Your personal Room takes it as its name: the addresses of its Windows change, the old ones stop working, and your old handle is free for another person or Room. In an individual Cahut, your other Rooms, whose names start with your handle, take the new one too. Answer the Knocks that wait for you first. */
@@ -2290,6 +2348,8 @@ export interface CahutOperations {
   export_skill: { input: ExportInput; output: Export };
   /** The skills of this Cahut: how the user's team wants some tasks done, whatever the task, such as an e-mail, a report or a deck. Before a task, read with get_skill the skill whose description fits it, and follow it. Without query, list every skill that the user reads, their own included; with query, those whose name, description or text hold some words. */
   find_skills: { input: FindInput; output: Found };
+  /** Put in the library of its Room a file whose bytes have all arrived, and return it. Called again for the same upload, it returns the same file. */
+  finish_upload: { input: FinishInput; output: Added };
   /** Describe the person you act for: their handle, name, role in the Cahut and Rooms. */
   get_account: { input: GetAccountInput; output: Account };
   /** Describe this Cahut: its domain, the address where its Rooms and Windows open, that of its MCP endpoint, whether it sends e-mail, the links to its legal pages and its listings in the directories of AI clients, its kind, collaborative or individual, and its limits with what it holds: a call that would cross a limit is refused. */
@@ -2416,6 +2476,8 @@ export interface CahutOperations {
   sign_in_to_windows: { input: SignInToWindowsInput; output: ReaderCode };
   /** End the session you signed in with, and the sessions it opened to read Windows. */
   sign_out: { input: SignOutInput; output: SignedOut };
+  /** Start sending a file to the library of a Room. Send its bytes in parts to the address of the upload, then call finish_upload: the file enters the library only then. An upload left unfinished is erased after 24 hours. */
+  start_upload: { input: StartInput; output: LibraryStarted };
   /** Suspend this Cahut, with a reason, after a decision of moderation or when its organization stops paying. It keeps everything: its people and their sessions, their AIs, its Rooms, its Windows and its Logbook. Until resume_cahut, it serves nothing to anyone but the administrators of the server: its Windows answer with a page that says it is suspended, and every call of a person, an AI or a service is refused. Its administrators receive the reason by e-mail when it sends e-mail. Suspending a suspended Cahut changes its reason only. For the administrators of the server. */
   suspend_cahut: { input: SuspendCahutInput; output: Settings };
   /** Put a Window of this Cahut in the trash: it no longer opens and leaves the lists, until restore_window brings it back as it was. */
@@ -2509,6 +2571,10 @@ export interface Refusals {
   every_window_too_long: null;
   /** three skills of this Cahut are for every Window, the most it may: take the mark off one of them before you give it to another */
   every_window_too_many: null;
+  /** this file is empty: a library takes files that hold something */
+  file_empty: null;
+  /** this file is too large: a file of a library holds 500 MB at most */
+  file_too_large: null;
   /** handle {handle}: use 2 to 32 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or a digit */
   handle_invalid: Handle;
   /** Knocks wait for you: answer them before you change your handle, since they name the addresses of your personal Room */
@@ -2547,6 +2613,8 @@ export interface Refusals {
   legal_link_in_french_only: LinkInFrenchOnly;
   /** {link}: give the address of a page, which starts with https://, such as https://example.org/terms, or leave it out to remove the link */
   legal_link_invalid: LegalLink;
+  /** this library holds 2,000 files, the most it may, those on their way included: delete some before you add others */
+  library_full: null;
   /** {listing}: give the address of the listing of this Cahut in the directory, such as https://claude.ai/directory/my-cahut, or leave it out to remove it */
   listing_invalid: Listing;
   /** name is empty */
@@ -2586,7 +2654,7 @@ export interface Refusals {
   /** invalid or ended session */
   session_ended: null;
   /** the Cahut of {domain} has people already: sign in at its console */
-  setup_done: Started;
+  setup_done: ServerStarted;
   /** this link to the first start does not work any more: it was used, it expired, or it is for another address; cahut setup, on the server, gives a new one */
   setup_link_gone: null;
   /** ends_at {ends_at} is past, and a share link ends between now and {latest}: give an end in between, or none for 7 days */
@@ -2647,6 +2715,8 @@ export interface Refusals {
   too_many_share_links_today: LinksMade;
   /** too many sign-ins at once: try again in a few seconds */
   too_many_sign_ins_at_once: null;
+  /** this upload is unknown, or it ended: start it again */
+  upload_ended: null;
   /** only the author of {room}/{window}, {author}, keeps it for themself */
   window_author_only: ByAuthor;
   /** name {name}: use 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or a digit */

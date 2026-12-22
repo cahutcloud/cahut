@@ -21,19 +21,27 @@ import (
 // a crash between the two leaves a file without a row, which Forget erases,
 // never a row that promises a file that Cahut deleted.
 
-// thumbSuffix ends the name of the thumbnail of a content, next to it.
-const thumbSuffix = ".thumb"
+// What lies next to the file of a content, under its uid and one of these.
+const (
+	// thumbSuffix is for its thumbnail, which the server alone writes.
+	thumbSuffix = ".thumb"
+	// firstSuffix is for the first image of a video, as the browser that
+	// sends it drew it: the end of the upload makes the thumbnail from it,
+	// and nothing serves it.
+	firstSuffix = ".first"
+)
 
 // path returns where the file of the content uid lives.
 func (s *Service) path(uid string) string {
 	return filepath.Join(s.dir, uid)
 }
 
-// remove deletes the file of the content uid, and its thumbnail. What it
-// cannot delete serves nothing, and Forget tries again.
+// remove deletes the file of the content uid, and what lies next to it.
+// What it cannot delete serves nothing, and Forget tries again.
 func (s *Service) remove(uid string) {
-	_ = os.Remove(s.path(uid))
-	_ = os.Remove(s.path(uid) + thumbSuffix)
+	for _, suffix := range []string{"", thumbSuffix, firstSuffix} {
+		_ = os.Remove(s.path(uid) + suffix)
+	}
 }
 
 // Collect deletes the contents that nothing keeps any more, and their files
@@ -142,7 +150,7 @@ func (s *Service) orphans(ctx context.Context, db *store.DB, before time.Time) (
 	}
 	orphans := map[string]bool{}
 	for _, e := range entries {
-		uid := strings.TrimSuffix(e.Name(), thumbSuffix)
+		uid := strings.TrimSuffix(strings.TrimSuffix(e.Name(), thumbSuffix), firstSuffix)
 		if known[uid] || !address.ValidID(uid) {
 			continue
 		}

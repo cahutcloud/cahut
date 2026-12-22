@@ -67,6 +67,8 @@ const said = words<Sentences>({
 		every_window_too_long:
 			"A skill for every Window holds a SKILL.md of 16 KiB at most, since AIs receive it whole when they publish a Window: shorten it, and move the details into its files.",
 		every_window_too_many: "Three skills of this Cahut are for every Window already, the most there may be: take the mark off one of them first.",
+		file_empty: "This file is empty: a library takes files that hold something.",
+		file_too_large: "This file is too large: a file holds 500 MB at most.",
 		handle_invalid: (v) =>
 			`"${v.handle}" cannot be a handle: use 2 to 32 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or a digit.`,
 		handle_knocks_waiting:
@@ -93,6 +95,7 @@ const said = words<Sentences>({
 		key_has_spaces: "The Key starts or ends with a space.",
 		legal_link_in_french_only: (v) => `${field(v.link)}: give the address of the page for the other languages too.`,
 		legal_link_invalid: (v) => `${field(v.link)}: give the address of a page, which starts with https://, or leave the field empty.`,
+		library_full: "This library is full: it holds 2,000 files at most, those on their way included. Delete some before you add others.",
 		listing_invalid: () =>
 			"Give the address of the listing of this Cahut in the directory of Claude, which starts with https://claude.ai/directory/, or leave the field empty.",
 		key_too_long: (v) => `The Key has more than ${plural(v.limit, "character", "characters")}.`,
@@ -158,6 +161,7 @@ const said = words<Sentences>({
 		too_many_share_links_today: (v) =>
 			`You and your AIs made ${plural(v.made, "share link", "share links")} in the last 24 hours, and ${v.limit} is the most: make the rest later.`,
 		too_many_sign_ins_at_once: "Too many sign-ins at once: try again in a few seconds.",
+		upload_ended: "This upload is over: it was canceled, or left for too long. Send the file again.",
 		window_name_invalid: (v) =>
 			`"${v.name}" cannot be the name of a Window: use 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or a digit.`,
 		window_author_only: (v) => `Only the author of this Window, ${v.author}, can keep it for themself.`,
@@ -196,6 +200,8 @@ const said = words<Sentences>({
 		every_window_too_long:
 			"Un skill pour chaque Window tient dans un SKILL.md de 16 Kio au plus, car les IA le reçoivent en entier quand elles publient une Window : raccourcissez-le, et mettez les détails dans ses fichiers.",
 		every_window_too_many: "Trois skills de cette Cahut sont déjà pour chaque Window, le plus qu'il puisse y en avoir : retirez d'abord la marque de l'un d'eux.",
+		file_empty: "Ce fichier est vide : une bibliothèque prend des fichiers qui contiennent quelque chose.",
+		file_too_large: "Ce fichier est trop gros : un fichier fait 500 Mo au plus.",
 		handle_invalid: (v) =>
 			`« ${v.handle} » ne peut pas être un identifiant : utilisez de 2 à 32 lettres minuscules, chiffres et tirets, en commençant par une lettre et en finissant par une lettre ou un chiffre.`,
 		handle_knocks_waiting:
@@ -222,6 +228,8 @@ const said = words<Sentences>({
 		key_has_spaces: "La Key commence ou finit par un espace.",
 		legal_link_in_french_only: (v) => `${field(v.link)} : donnez aussi l'adresse de la page pour les autres langues.`,
 		legal_link_invalid: (v) => `${field(v.link)} : donnez l'adresse d'une page, qui commence par https://, ou laissez le champ vide.`,
+		library_full:
+			"Cette bibliothèque est pleine : elle contient 2 000 fichiers au plus, envois en cours compris. Supprimez-en avant d'en ajouter d'autres.",
 		listing_invalid: () =>
 			"Donnez l'adresse de la fiche de cette Cahut dans l'annuaire de Claude, qui commence par https://claude.ai/directory/, ou laissez le champ vide.",
 		key_too_long: (v) => `La Key a plus de ${plural(v.limit, "caractère", "caractères")}.`,
@@ -288,6 +296,7 @@ const said = words<Sentences>({
 		too_many_share_links_today: (v) =>
 			`Vous et vos IA avez créé ${plural(v.made, "lien de partage", "liens de partage")} ces dernières 24 heures, et ${v.limit} est le maximum : créez les autres plus tard.`,
 		too_many_sign_ins_at_once: "Trop de connexions en même temps : réessayez dans quelques secondes.",
+		upload_ended: "Cet envoi a pris fin : il a été annulé, ou il est resté trop longtemps en attente. Envoyez de nouveau le fichier.",
 		window_name_invalid: (v) =>
 			`« ${v.name} » ne peut pas être le nom d'une Window : utilisez de 1 à 63 lettres minuscules, chiffres et tirets, en commençant et en finissant par une lettre ou un chiffre.`,
 		window_author_only: (v) => `Seule la personne qui a publié cette Window, ${v.author}, peut la garder pour elle.`,

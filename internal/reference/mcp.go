@@ -433,7 +433,7 @@ func opRows(ops []operation.Info, tools map[string]bool) [][]string {
 		who := capitalize(op.Level.String())
 		switch l := op.LevelIn(true); {
 		case op.Visitors:
-			who = "Anyone, to sign in"
+			who = visitors(op)
 		case l == operation.Nobody:
 			who += "; nobody in an individual Cahut"
 		case l != op.Level:

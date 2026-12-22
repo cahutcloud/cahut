@@ -35,6 +35,18 @@ The operations that sign in take no session: `sign_in` and `activate_account`, a
 
 A session ends 7 days after its last use, and 30 days after it opened in any case. Personal tokens, which start with `cahut_pat_`, are for AIs over MCP: the API refuses them.
 
+## Sending files
+
+The files of the library of a Room come in parts. `start_upload` takes the name and the size of a file, with a session, and returns the secret of an upload. Whoever holds the secret sends the bytes in order, without a session, then calls `finish_upload`, which puts the file in the library, or `cancel_upload`.
+
+| Route | What it does |
+| --- | --- |
+| `PUT /-/upload-part/<upload>?offset=<n>` | Adds the body of the request to the file, from the byte `n`, which is how many the Cahut received |
+| `GET /-/upload-part/<upload>` | Says how many bytes the Cahut received, to go on after a cut |
+| `PUT /-/upload-part/<upload>/thumbnail` | Gives the first image of a video, a JPEG of 512 KiB at most |
+
+Each answers `{"received": 3145728}`, with `error` and `code` when it fails. A part has the size that suits its sender, 8 MiB as `start_upload` advises, and as long as it takes: the server cuts it once no byte came for 60 seconds, and keeps what arrived. It answers 409 Conflict to a part that starts elsewhere than where the upload stands, or that comes during another one: go on from `received`. An upload left unfinished is erased after 24 hours.
+
 ## Errors
 
 A failed call answers with a status and a body such as `{"error": "invalid input: title is empty"}`. The message says what to change. An internal error says only that it happened: the Logbook keeps the details.
@@ -49,7 +61,7 @@ A failed call answers with a status and a body such as `{"error": "invalid input
 | 409 Conflict | The operation needs the approval of a person, which only AIs meet |
 | 413 Request Entity Too Large | The body is larger than 1 MiB |
 | 421 Misdirected Request | The domain is not that of a Cahut of the server |
-| 429 Too Many Requests | Too many sign-ins: from one address, 10 at once, then one every 6 seconds; for one handle, 10 refused from one address or 100 from everywhere in 15 minutes, where a sign-in refused during a wait does not count. An IPv6 address counts with its /64 |
+| 429 Too Many Requests | Too many sign-ins: from one address, 10 at once, then one every 6 seconds; for one handle, 10 refused from one address or 100 from everywhere in 15 minutes, where a sign-in refused during a wait does not count; or too many calls that send files from one address, 2000 at once, then 10 a second. An IPv6 address counts with its /64 |
 | 500 Internal Server Error | Anything else |
 
 A refusal that people meet in the console gives its code too, which never changes, and the values of its message, as in `{"error": "invalid input: the password has 9 characters: use at least 15", "code": "password_too_short", "values": {"length": 9, "limit": 15}}`. The console says it in the language of its person. A program tells these refusals apart by their code: the wording of a message may change.
@@ -72,6 +84,8 @@ A refusal that people meet in the console gives its code too, which never change
 | `email_taken` | `email` | {email} is already the e-mail address of another person of this Cahut |
 | `every_window_too_long` |  | A skill for every Window holds a SKILL.md of 16 KiB at most, since AIs receive it whole when they publish a Window: shorten it, and move the details into its files, which it names |
 | `every_window_too_many` |  | Three skills of this Cahut are for every Window, the most it may: take the mark off one of them before you give it to another |
+| `file_empty` |  | This file is empty: a library takes files that hold something |
+| `file_too_large` |  | This file is too large: a file of a library holds 500 MB at most |
 | `handle_invalid` | `handle` | Handle {handle}: use 2 to 32 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or a digit |
 | `handle_knocks_waiting` |  | Knocks wait for you: answer them before you change your handle, since they name the addresses of your personal Room |
 | `handle_reserved` | `handle` | Handle {handle} is reserved: it names a page of every Cahut |
@@ -91,6 +105,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `key_too_short` | `length`, `limit` | The Key has {length} characters: give it {limit} at least, or let Cahut draw one |
 | `legal_link_in_french_only` | `link`, `page` | {link}: give {page} too, the address of the page for every other language; the address in French takes its place in French only |
 | `legal_link_invalid` | `link` | {link}: give the address of a page, which starts with https://, such as https://example.org/terms, or leave it out to remove the link |
+| `library_full` |  | This library holds 2,000 files, the most it may, those on their way included: delete some before you add others |
 | `listing_invalid` | `listing` | {listing}: give the address of the listing of this Cahut in the directory, such as https://claude.ai/directory/my-cahut, or leave it out to remove it |
 | `name_empty` |  | Name is empty |
 | `name_too_long` |  | Name is longer than 200 bytes |
@@ -141,6 +156,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `too_many_share_links` | `room`, `window`, `limit` | {room}/{window} has {limit} share links that stand, the most: take one back before you make another |
 | `too_many_share_links_today` | `made`, `handle`, `limit` | {made} share links were made for {handle} in the last 24 hours, and {limit} is the most: make the rest later |
 | `too_many_sign_ins_at_once` |  | Too many sign-ins at once: try again in a few seconds |
+| `upload_ended` |  | This upload is unknown, or it ended: start it again |
 | `window_author_only` | `room`, `window`, `author` | Only the author of {room}/{window}, {author}, keeps it for themself |
 | `window_name_invalid` | `name` | Name {name}: use 1 to 63 lowercase letters, digits and hyphens, starting and ending with a letter or a digit |
 | `window_name_taken` | `name`, `room` | Name {name} is taken in the Room {room}, by a Window or one in its trash: choose another |
@@ -160,6 +176,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `POST /console/api/approve_authorization` | Any person | yes |
 | `POST /console/api/approve_knock` | Any person | yes |
 | `POST /console/api/call_window_query` | Anyone, to sign in | no |
+| `POST /console/api/cancel_upload` | Whoever holds the upload | no |
 | `POST /console/api/change_email` | Any person | yes |
 | `POST /console/api/change_handle` | Any person | yes |
 | `POST /console/api/change_name` | Any person | yes |
@@ -187,6 +204,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `POST /console/api/enable_user` | Administrators of the Cahut | yes |
 | `POST /console/api/export_skill` | Any person | yes |
 | `POST /console/api/find_skills` | Any person | yes |
+| `POST /console/api/finish_upload` | Whoever holds the upload | no |
 | `POST /console/api/get_account` | Any person | yes |
 | `POST /console/api/get_cahut` | Any person | yes |
 | `POST /console/api/get_invitation` | Anyone, to sign in | no |
@@ -243,6 +261,7 @@ A refusal that people meet in the console gives its code too, which never change
 | `POST /console/api/sign_in` | Anyone, to sign in | no |
 | `POST /console/api/sign_in_to_windows` | Any person | yes |
 | `POST /console/api/sign_out` | Any person | yes |
+| `POST /console/api/start_upload` | Any person | yes |
 | `POST /console/api/trash_window` | Any person | yes |
 | `POST /console/api/update_room` | Any person | yes |
 | `POST /console/api/update_window` | Any person | yes |

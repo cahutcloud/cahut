@@ -148,6 +148,10 @@ type Server struct {
 	reports         *limiter // reports of Windows, by address
 	dataReads       *limiter // calls of pages to the data of their Window, by address and Window
 	dataWrites      *limiter // those that write
+	uploads         *limiter // calls that send files, by address
+	// patience is how long a part of a file may stay silent: UploadPatience,
+	// which tests shorten.
+	patience time.Duration
 
 	// cards are the cards of Windows drawn last, for the previews of their
 	// links.
@@ -240,6 +244,7 @@ func New(srv *server.Server, cfg Config, log *slog.Logger) *Server {
 	s.mux.HandleFunc("POST /{room}/{window}/{rest...}", s.serveData)
 	s.mux.HandleFunc("OPTIONS /{room}/{window}/{rest...}", preflightData)
 
+	s.registerUploads()
 	s.visitors = newLimiter(SignInEvery, SignInBurst)
 	s.registrations = newLimiter(RegisterEvery, RegisterBurst)
 	s.tokens = newLimiter(TokenEvery, TokenBurst)
