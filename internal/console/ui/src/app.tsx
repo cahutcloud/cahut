@@ -33,6 +33,7 @@ import { WindowPage } from "./pages/window";
 import { Away, navigate, Redirect, usePath } from "./router";
 import { clear, load, save, type Session } from "./session";
 import { Shell } from "./shell";
+import { stopUploads } from "./upload";
 
 const t = words({
 	en: {
@@ -82,7 +83,10 @@ export function App() {
 		save(s);
 		setHeld((h) => ({ ...h, [s.kind]: s }));
 	};
+	// The files on their way go with the session: whoever signs in next in
+	// this page is not told of them.
 	const drop = () => {
+		stopUploads();
 		clear("person");
 		setHeld((h) => ({ ...h, person: null }));
 	};

@@ -29,12 +29,12 @@ export class ApiError extends Error {
 	}
 }
 
-async function post(path: string, input: unknown, token?: string): Promise<unknown> {
+async function post(path: string, input: unknown, token?: string, keepalive = false): Promise<unknown> {
 	const headers: Record<string, string> = { "Content-Type": "application/json" };
 	if (token) {
 		headers.Authorization = `Bearer ${token}`;
 	}
-	const res = await fetch(path, { method: "POST", headers, body: JSON.stringify(input) });
+	const res = await fetch(path, { method: "POST", headers, body: JSON.stringify(input), keepalive });
 	const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string; values?: unknown };
 	if (!res.ok) {
 		throw new ApiError(res.status, body.error ?? res.statusText, body.code, body.values);
@@ -48,7 +48,9 @@ export function cahut<K extends keyof CahutOperations>(
 	input: CahutOperations[K]["input"],
 	token?: string,
 ): Promise<CahutOperations[K]["output"]> {
-	return post(`/console/api/${op}`, input, token) as Promise<CahutOperations[K]["output"]>;
+	// A page that closes cancels the files that it was sending: that call
+	// outlives it.
+	return post(`/console/api/${op}`, input, token, op === "cancel_upload") as Promise<CahutOperations[K]["output"]>;
 }
 
 /** Runs an operation of the server, for its administrators. */
