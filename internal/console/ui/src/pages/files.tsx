@@ -520,6 +520,13 @@ function FilePanel(props: {
 	const name = nameOf(f.file);
 	const windows = f.windows ?? [];
 	const note = noteOf(f);
+	// Why a file was not deleted, when another took its place: said over what
+	// there is to look at again, and not where the question was.
+	const [changed, setChanged] = useState("");
+	const head = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (changed) head.current?.scrollIntoView({ block: "center" });
+	}, [changed]);
 	return (
 		<Dialog
 			title={name}
@@ -537,6 +544,11 @@ function FilePanel(props: {
 			}
 			onClose={props.onClose}
 		>
+			{changed && (
+				<div ref={head}>
+					<Failure message={changed} />
+				</div>
+			)}
 			<FileView key={identity(f)} file={f} />
 			{note && (
 				<div class="c-alert c-alert--warning">
@@ -577,9 +589,16 @@ function FilePanel(props: {
 					action={t.delete}
 					danger
 					ask={t.deleteQuestion(name, windows.length)}
+					about={identity(f)}
 					onAct={async () => {
-						await watch(api.cahut("delete_file", { file: f.file, changed_at: f.changed_at }));
-						props.onDeleted();
+						setChanged("");
+						try {
+							await watch(api.cahut("delete_file", { file: f.file, changed_at: f.changed_at }));
+							props.onDeleted();
+						} catch (err) {
+							if (!(err instanceof ApiError) || err.code !== "file_changed") throw err;
+							setChanged(explain(err));
+						}
 						return null;
 					}}
 				/>

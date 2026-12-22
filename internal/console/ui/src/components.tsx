@@ -686,16 +686,24 @@ export function Setting(props: {
 	danger?: boolean;
 	/** The question to answer before the change, if it asks first. */
 	ask?: string;
+	/** What the question is about: when it changes before the answer, which was not for what took its place, the question closes. */
+	about?: string;
 	onAct: () => Promise<ComponentChildren>;
 }) {
-	const [asking, setAsking] = useState(false);
+	const [asked, setAsked] = useState<{ about?: string }>();
+	const asking = asked !== undefined && asked.about === props.about;
 	const [busy, setBusy] = useState(false);
 	const [outcome, setOutcome] = useState<ComponentChildren>(null);
 	const [error, setError] = useState("");
+	const failure = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		// Under the last button of a long dialog, it would come below its edge.
+		if (error) failure.current?.scrollIntoView({ block: "nearest" });
+	}, [error]);
 	const ask = () => {
 		setError("");
 		setOutcome(null);
-		setAsking(true);
+		setAsked({ about: props.about });
 	};
 	const act = async () => {
 		setBusy(true);
@@ -703,7 +711,7 @@ export function Setting(props: {
 		setOutcome(null);
 		try {
 			setOutcome(await props.onAct());
-			setAsking(false);
+			setAsked(undefined);
 		} catch (err) {
 			setError(explain(err));
 		} finally {
@@ -718,7 +726,7 @@ export function Setting(props: {
 			</div>
 			<div class="setting__action">
 				{asking && (
-					<button class="c-btn c-btn--ghost" type="button" onClick={() => setAsking(false)}>
+					<button class="c-btn c-btn--ghost" type="button" onClick={() => setAsked(undefined)}>
 						{t.cancel}
 					</button>
 				)}
@@ -738,7 +746,7 @@ export function Setting(props: {
 			</div>
 			{outcome && <Outcome>{outcome}</Outcome>}
 			{error && (
-				<div class="setting__more">
+				<div ref={failure} class="setting__more">
 					<Failure message={error} />
 				</div>
 			)}
