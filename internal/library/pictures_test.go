@@ -155,6 +155,54 @@ func TestPicturesInJPEG(t *testing.T) {
 	}
 }
 
+// split returns a video of one track, whose one sample is said to be n
+// samples of size bytes.
+func split(t *testing.T, f film, n, size int) []byte {
+	t.Helper()
+	f.clips = f.clips[:1]
+	b := f.bytes()
+	set := func(box string, at, v int) {
+		i := bytes.Index(b, []byte(box))
+		if i < 0 {
+			t.Fatalf("the video has no %s", box)
+		}
+		binary.BigEndian.PutUint32(b[i+4+at:], u32(v))
+	}
+	set("stsz", 4, size)
+	set("stsz", 8, n)
+	set("stsc", 12, n)
+	return b
+}
+
+// TestVideoInCrumbs checks that a video made to keep the server busy, each
+// sample or unit of which is as small as can be, stays as it is, and that
+// Cahut gives it up without reading the file once for each.
+func TestVideoInCrumbs(t *testing.T) {
+	const n = 3 * maxPieces
+	fills := strings.Repeat("\x00", n)
+	units := coded("avc1", fills)
+	units.clips[0].entry = visual(avcC(1, "gsps"))
+	empty := coded("jpeg", framed(10))
+	empty.clips[0].chunks[0] = append(empty.clips[0].chunks[0], make([]string, maxPieces)...)
+	for name, tc := range map[string]struct {
+		b     []byte
+		reads int
+	}{
+		"samples of a byte, in JPEG":      {split(t, coded("jpeg", fills), n, 1), maxPieces + 100},
+		"samples of no byte, in JPEG":     {empty.bytes(), 5000},
+		"units of no byte":                {units.bytes(), 5000},
+		"units of no byte, a sample each": {split(t, units, n, 1), 5000},
+	} {
+		f := &counted{memory: tc.b}
+		if found, _, err := look(t.Context(), f, int64(len(tc.b))); found != traceUnknown || err != nil {
+			t.Errorf("%s: look finds %d, and %v", name, found, err)
+		}
+		if f.reads > tc.reads {
+			t.Errorf("%s: the file is read %d times, want %d at most", name, f.reads, tc.reads)
+		}
+	}
+}
+
 // TestPicturesOfTwoKinds checks a video with a track in H.264 and another in
 // JPEG, whose samples follow each other.
 func TestPicturesOfTwoKinds(t *testing.T) {

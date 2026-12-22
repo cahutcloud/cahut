@@ -759,12 +759,14 @@ func TestStripLocationOfManyPieces(t *testing.T) {
 
 type counted struct {
 	memory
-	read, written int64
+	read, written int64 // bytes
+	reads         int
 }
 
 func (c *counted) ReadAt(p []byte, off int64) (int, error) {
 	n, err := c.memory.ReadAt(p, off)
 	c.read += int64(n)
+	c.reads++
 	return n, err
 }
 

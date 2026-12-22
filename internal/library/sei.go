@@ -211,18 +211,21 @@ func (s *samples) erasePictures(src *source, e *eraser) error {
 // photos erases what the images of a sample tell, which is a JPEG, or two
 // when its lines come in two halves. Bytes that fill may follow each.
 func (e *eraser) photos(src *source, at, end int64) error {
-	// sample reads in the place of src, no further than the end, and counts
-	// the pieces of the whole video with it.
-	sample := &source{ctx: src.ctx, r: src.r, size: end, space: src.space, pieces: src.pieces}
-	defer func() { src.buf, src.pieces = nil, sample.pieces }()
+	// Each sample costs a read of the file, however small.
+	if err := src.piece(); err != nil {
+		return err
+	}
+	// What follows the sample may be of another track.
+	defer func(size int64) { src.size = size }(src.size)
+	src.size = end
 	for at < end {
-		b, err := sample.bytes(at, min(2, end-at))
+		b, err := src.bytes(at, min(2, end-at))
 		if err != nil {
 			return err
 		}
 		switch {
 		case string(b) == "\xff\xd8":
-			if at, err = eraseJPEG(sample, at, e); err != nil {
+			if at, err = eraseJPEG(src, at, e); err != nil {
 				return err
 			}
 		case b[0] == 0 || b[0] == 0xff:
@@ -252,21 +255,25 @@ func (e *eraser) units(src *source, at, end int64, u units) error {
 		if n > end-at {
 			return errForeign
 		}
+		head := 0
 		if n > 0 {
-			if head := u.head(h[u.width]); head > 0 {
-				if err := src.piece(); err != nil {
-					return err
-				}
-				if n > maxMessages {
-					return errForeign
-				}
-				unit, err := src.copied(at, n)
-				if err != nil {
-					return err
-				}
-				if err := e.messages(at, unit, head); err != nil {
-					return err
-				}
+			head = u.head(h[u.width])
+		}
+		if n == 0 || head > 0 { // no encoder writes an empty one
+			if err := src.piece(); err != nil {
+				return err
+			}
+		}
+		if head > 0 {
+			if n > maxMessages {
+				return errForeign
+			}
+			unit, err := src.copied(at, n)
+			if err != nil {
+				return err
+			}
+			if err := e.messages(at, unit, head); err != nil {
+				return err
 			}
 		}
 		at += n

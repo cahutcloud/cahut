@@ -136,6 +136,21 @@ func TestStripGIF(t *testing.T) {
 	}
 }
 
+// TestColorsOfGIF checks that a GIF keeps the profile of its colors, without
+// which they are others on a screen that shows more of them.
+func TestColorsOfGIF(t *testing.T) {
+	profile := extension(0xff, "ICCRGBG1012", strings.Repeat("a profile", 28), "of colors")
+	clean := loopGIF(t, []byte(turns), profile)
+	f := onDisk(t, clean)
+	if m, left, err := examine(t.Context(), f, int64(len(clean)), false, "", nil); err != nil || m.Located || left != int64(len(clean)) || !bytes.Equal(held(t, f), clean) {
+		t.Errorf("located is %t, and %v, or the GIF has changed", m.Located, err)
+	}
+	after := stripped(t, loopGIF(t, extension(0xfe, place), profile, extension(0xff, "ICCRGBG1013", place)))
+	if n := bytes.Count(after, profile); n != 4 {
+		t.Errorf("%d profiles are left of 4", n)
+	}
+}
+
 // TestTurnsOfGIF checks that a block which says how many times a GIF turns
 // says nothing else.
 func TestTurnsOfGIF(t *testing.T) {

@@ -1,7 +1,5 @@
 package library
 
-import "bytes"
-
 // The first byte of a block of a GIF, and the labels of some extensions.
 const (
 	gifImage     = 0x2c
@@ -12,11 +10,14 @@ const (
 	gifProgram   = 0xff // of a program, whose name comes first
 )
 
+// gifProfile is the program that writes the profile of the colors.
+const gifProfile = "ICCRGBG1012"
+
 // eraseGIF erases from a GIF every block that holds something else than its
-// images, how long each stays and how many times they turn: its comments,
-// its texts, and what programs write, such as XMP. It returns where the GIF
-// ends. An erased block keeps its label and the lengths of its parts, over
-// zeros, which every reader skips.
+// images, their colors, how long each stays and how many times they turn:
+// its comments, its texts, and what programs write, such as XMP. It returns
+// where the GIF ends. An erased block keeps its label and the lengths of its
+// parts, over zeros, which every reader skips.
 func eraseGIF(src *source, e *eraser) (int64, error) {
 	b, err := src.bytes(0, 13)
 	if err != nil {
@@ -62,7 +63,7 @@ func eraseGIF(src *source, e *eraser) (int64, error) {
 // eraseExtension returns what erases each part of a block that is not an
 // image.
 func eraseExtension(src *source, e *eraser, label byte) func(i int, off, n int64) error {
-	turns := false // it says how many times the images turn
+	var program string // the one that writes it, among those that Cahut keeps
 	return func(i int, off, n int64) error {
 		if err := src.piece(); err != nil {
 			return err
@@ -76,10 +77,13 @@ func eraseExtension(src *source, e *eraser, label byte) func(i int, off, n int64
 			if err != nil {
 				return err
 			}
-			if turns = bytes.Equal(name, []byte("NETSCAPE2.0")) || bytes.Equal(name, []byte("ANIMEXTS1.0")); turns {
-				keep = n
+			switch string(name) {
+			case "NETSCAPE2.0", "ANIMEXTS1.0", gifProfile:
+				program, keep = string(name), n
 			}
-		case turns:
+		case program == gifProfile:
+			keep = n
+		case program != "":
 			b, err := src.bytes(off, 1)
 			if err != nil {
 				return err
