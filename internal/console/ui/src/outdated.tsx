@@ -4,46 +4,54 @@
 // docs/adr/0067-a-library-of-files-in-each-room.md.
 import { Check, CircleAlert, X } from "lucide-preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { explain } from "./api";
+import { ApiError, explain } from "./api";
 import type { Console } from "./context";
 import { nameOf } from "./drop-zone";
-import { plural, words } from "./i18n";
+import { locale, plural, words } from "./i18n";
 import { Link } from "./router";
 
 const t = words({
 	en: {
 		question: (n: number, name: string) => `${plural(n, "Window shows", "Windows show")} the former ${name}. Update ${n === 1 ? "it" : "them"}?`,
 		help: (n: number) => `${n === 1 ? "It" : "Each"} gets a new version, and its page can go back to the one before.`,
+		others: (n: number, names: string) => `${names} ${n === 1 ? "is updated too, where both show" : "are updated too, where they show"}.`,
 		update: "Update",
 		notNow: "Not now",
 		updatingAll: (done: number, n: number) => `Updating the Windows: ${done} of ${n}`,
 		allUpdated: (n: number, name: string) => `${plural(n, "Window shows", "Windows show")} the new ${name}.`,
 		notAll: (n: number, name: string) => `${plural(n, "Window still shows", "Windows still show")} the former ${name}.`,
 		noneLeft: (name: string) => `No Window shows the former ${name} any more.`,
+		fileLost: (name: string) => `${name} may have been renamed or deleted since. The Windows that show it keep it as it was.`,
 		goBack: "The page of a Window can go back to its version before.",
 		waiting: "Waiting",
 		updating: "Updating",
 		updated: "Updated",
 		gone: "No longer shows this file",
 		trashed: "In the trash",
+		absent: "No longer at this address",
+		lost: "Not updated",
 		retry: "Try again",
 		dismiss: "Dismiss",
 	},
 	fr: {
 		question: (n, name) => `${plural(n, "Window montre", "Windows montrent")} l'ancien ${name}. ${n === 1 ? "La" : "Les"} mettre à jour ?`,
 		help: (n) => `${n === 1 ? "Elle" : "Chacune"} aura une nouvelle version, et sa page permet de revenir à celle d'avant.`,
+		others: (n, names) => `${names} ${n === 1 ? "sera aussi mis à jour, là où les deux sont montrés" : "seront aussi mis à jour, là où ils sont montrés"}.`,
 		update: "Mettre à jour",
 		notNow: "Pas maintenant",
 		updatingAll: (done, n) => `Mise à jour des Windows : ${done} sur ${n}`,
 		allUpdated: (n, name) => `${plural(n, "Window montre", "Windows montrent")} le nouveau ${name}.`,
 		notAll: (n, name) => `${plural(n, "Window montre", "Windows montrent")} encore l'ancien ${name}.`,
 		noneLeft: (name) => `Plus aucune Window ne montre l'ancien ${name}.`,
+		fileLost: (name) => `${name} a peut-être été renommé ou supprimé depuis. Les Windows qui le montrent le gardent tel qu'il était.`,
 		goBack: "La page d'une Window permet de revenir à sa version d'avant.",
 		waiting: "En attente",
 		updating: "Mise à jour",
 		updated: "À jour",
 		gone: "Ne montre plus ce fichier",
 		trashed: "Dans la corbeille",
+		absent: "N'est plus à cette adresse",
+		lost: "Pas mise à jour",
 		retry: "Réessayer",
 		dismiss: "Fermer",
 	},
@@ -52,15 +60,28 @@ const t = words({
 /** A Window that shows what a file held before, as room/name, and what came of its update. */
 interface Outdated {
 	readonly name: string;
-	readonly state: "asked" | "waiting" | "updating" | "updated" | "gone" | "trashed" | "refused";
+	/** absent when no Window has this name any more, and lost when nobody knows what became of the file. */
+	readonly state: "asked" | "waiting" | "updating" | "updated" | "gone" | "trashed" | "absent" | "lost" | "refused";
 	/** Why it was not updated, in a sentence for the person. */
 	readonly error?: string;
+}
+
+/** Whether a Window is still to update: its person has not said yet, or it was refused. */
+function isOpen(w: Outdated): boolean {
+	return w.state === "asked" || w.state === "refused";
+}
+
+/** Whether a Window is about to be updated. */
+function isPending(w: Outdated): boolean {
+	return w.state === "waiting" || w.state === "updating";
 }
 
 /** A file that was replaced, as room/name, and the Windows to update. */
 interface Question {
 	readonly key: number;
 	readonly file: string;
+	/** The upload that replaced it, which finds the file again under another name. */
+	readonly upload: string;
 	readonly windows: Outdated[];
 }
 
@@ -84,11 +105,11 @@ export class Questions {
 		return () => this.followers.delete(follower);
 	}
 
-	/** Asks about the Windows that a replacement left behind, in place of what an earlier one of the same file asked. */
-	ask(file: string, windows: string[] = []): void {
+	/** Asks about the Windows that an upload left behind, in place of what an earlier one of the same file asked. */
+	ask(file: string, upload: string, windows: string[] = []): void {
 		const others = this.list.filter((q) => q.file !== file);
 		if (windows.length === 0) this.tell(others);
-		else this.tell([...others, { key: ++lastKey, file, windows: windows.map((name) => ({ name, state: "asked" })) }]);
+		else this.tell([...others, { key: ++lastKey, file, upload, windows: windows.map((name) => ({ name, state: "asked" })) }]);
 	}
 
 	/** Follows a file that takes another name. */
@@ -104,36 +125,95 @@ export class Questions {
 	 * Updates the Windows of a question, or those that were refused: one after
 	 * the other, for each one writes to the disk of the Cahut. A Window that is
 	 * refused says why, and does not stop the others.
+	 *
+	 * A Window keeps the version before, and no other: one update places every
+	 * replaced file that is asked about, whichever question is answered. A
+	 * second one would push out the version that shows them all as they were.
 	 */
 	async update(key: number): Promise<void> {
-		const find = () => this.list.find((q) => q.key === key);
-		const wanted = (find()?.windows ?? []).filter((w) => w.state === "asked" || w.state === "refused").map((w) => w.name);
-		for (const name of wanted) this.show(key, { name, state: "waiting" });
+		const wanted = (this.find(key)?.windows ?? []).filter(isOpen).map((w) => w.name);
+		const about = (name: string, of: (w: Outdated) => boolean) =>
+			this.list.filter((q) => q.windows.some((w) => w.name === name && of(w))).map((q) => q.key);
+		for (const name of wanted) this.show(about(name, isOpen), { name, state: "waiting" });
 		for (const name of wanted) {
-			const file = find()?.file;
-			if (!file) return;
-			this.show(key, { name, state: "updating" });
+			// Another update took it, or a new replacement asks about it again.
+			if (about(name, (w) => w.state === "waiting").length === 0) continue;
+			const keys = about(name, (w) => w.state === "waiting" || isOpen(w));
+			this.show(keys, { name, state: "updating" });
 			try {
-				this.show(key, { name, state: await this.updateOne(name, file) });
+				for (const [k, state] of await this.updateOne(name, keys)) this.show([k], { name, state });
 			} catch (err) {
-				this.show(key, { name, state: "refused", error: explain(err) });
+				this.show(keys, { name, state: "refused", error: explain(err) });
 			}
 		}
 	}
 
-	/** Has a Window show what a file holds now, at each of its paths, unless it no longer shows it, or is in the trash. */
-	private async updateOne(window: string, file: string): Promise<Outdated["state"]> {
+	/**
+	 * Has a Window show what the files of the questions given by key hold now,
+	 * at each of their paths, in one version. Returns what it is to say of the
+	 * Window in each question.
+	 */
+	private async updateOne(window: string, keys: number[]): Promise<Map<number, Outdated["state"]>> {
 		// Asked at the last moment: it may have changed since the question.
-		const w = await this.api.cahut("get_window", { window });
-		if (w.trashed_at) return "trashed";
-		const shows = w.files.filter((f) => f.from_file === file);
-		const former = shows.filter((f) => f.outdated);
-		if (former.length > 0) await this.api.cahut("update_window", { window, files: former.map(({ path }) => ({ path, from_file: file })) });
-		return shows.length > 0 ? "updated" : "gone";
+		const w = await this.api.cahut("get_window", { window }).catch((err: unknown) => {
+			if (err instanceof ApiError && err.status === 404) return undefined;
+			throw err;
+		});
+		if (w?.trashed_at) return new Map(keys.map((key) => [key, "trashed"]));
+		const states = new Map<number, Outdated["state"]>();
+		const files: { path: string; from_file: string }[] = [];
+		for (const key of keys) {
+			const file = this.find(key)?.file;
+			if (file === undefined) continue; // dismissed meanwhile
+			const shows = w?.files.filter((f) => f.from_file === file) ?? [];
+			const former = shows.filter((f) => f.outdated);
+			if (former.length > 0) {
+				files.push(...former.map(({ path }) => ({ path, from_file: file })));
+				states.set(key, "updated");
+				continue;
+			}
+			// It shows no former file of this name: is it still that of the file?
+			const now = await this.locate(key);
+			if (now === undefined) states.set(key, "lost");
+			else if (!w) states.set(key, "absent");
+			else if (now !== file) return this.updateOne(window, keys);
+			else states.set(key, shows.length > 0 ? "updated" : "gone");
+		}
+		if (files.length > 0) await this.api.cahut("update_window", { window, files });
+		return states;
 	}
 
-	private show(key: number, window: Outdated): void {
-		this.tell(this.list.map((q) => (q.key === key ? { ...q, windows: q.windows.map((w) => (w.name === window.name ? window : w)) } : q)));
+	/**
+	 * Returns the name that the file of a question has now: someone may have
+	 * renamed it since. The end of the upload that replaced it says so, when it
+	 * is asked again, and names the Windows that still show the former file: one
+	 * that took another name joins the question, for its person to answer.
+	 * Undefined when the file was deleted, or replaced more than a day ago.
+	 */
+	private async locate(key: number): Promise<string | undefined> {
+		const upload = this.find(key)?.upload;
+		if (upload === undefined) return undefined;
+		try {
+			const { file, outdated = [] } = await this.api.cahut("finish_upload", { upload });
+			const join = (q: Question): Question => {
+				const others = outdated.filter((name) => !q.windows.some((w) => w.name === name));
+				return { ...q, file, windows: [...q.windows, ...others.map((name): Outdated => ({ name, state: "asked" }))] };
+			};
+			this.tell(this.list.filter((q) => q.key === key || q.file !== file).map((q) => (q.key === key ? join(q) : q)));
+			return file;
+		} catch (err) {
+			if (err instanceof ApiError && err.code === "upload_ended") return undefined;
+			throw err;
+		}
+	}
+
+	private find(key: number): Question | undefined {
+		return this.list.find((q) => q.key === key);
+	}
+
+	/** Says what became of a Window in the questions given by key. */
+	private show(keys: number[], window: Outdated): void {
+		this.tell(this.list.map((q) => (keys.includes(q.key) ? { ...q, windows: q.windows.map((w) => (w.name === window.name ? window : w)) } : q)));
 	}
 
 	private tell(list: Question[]): void {
@@ -152,20 +232,27 @@ export function useQuestions(questions: Questions): Question[] {
 	return questions.list;
 }
 
+/** The names of the other files that an update of the Windows of q places too. */
+function placedWith(q: Question, list: Question[]): string[] {
+	const open = new Set(q.windows.filter(isOpen).map((w) => w.name));
+	return list.filter((other) => other !== q && other.windows.some((w) => isOpen(w) && open.has(w.name))).map((other) => nameOf(other.file));
+}
+
 /**
- * Asks the questions of a library, or the one of a file alone. onUpdated says
- * that Windows were updated.
+ * Asks the questions of a library, or the one that only names by its key.
+ * onUpdated says that Windows were updated.
  */
-export function OutdatedWindows({ questions, file, onUpdated }: { questions: Questions; file?: string; onUpdated: () => void }) {
+export function OutdatedWindows({ questions, only, onUpdated }: { questions: Questions; only?: number; onUpdated: () => void }) {
 	const list = useQuestions(questions);
 	return (
 		<>
 			{list
-				.filter((q) => file === undefined || q.file === file)
+				.filter((q) => only === undefined || q.key === only)
 				.map((q) => (
 					<Ask
 						key={q.key}
 						question={q}
+						others={placedWith(q, list)}
 						onUpdate={() => questions.update(q.key).then(onUpdated)}
 						onDismiss={() => questions.dismiss(q.file)}
 					/>
@@ -174,24 +261,32 @@ export function OutdatedWindows({ questions, file, onUpdated }: { questions: Que
 	);
 }
 
-function Ask({ question: { file, windows }, onUpdate, onDismiss }: { question: Question; onUpdate: () => void; onDismiss: () => void }) {
+function Ask(props: { question: Question; others: string[]; onUpdate: () => void; onDismiss: () => void }) {
+	const { question, others, onUpdate, onDismiss } = props;
+	const { file, windows } = question;
 	const box = useRef<HTMLDivElement>(null);
 	const title = useRef<HTMLParagraphElement>(null);
 	const name = nameOf(file);
-	const count = (...states: Outdated["state"][]) => windows.filter((w) => states.includes(w.state)).length;
-	const asked = count("asked") > 0;
+	const count = (state: Outdated["state"]) => windows.filter((w) => w.state === state).length;
 	const updated = count("updated");
 	const refused = count("refused");
-	const busy = count("waiting", "updating") > 0;
-	const says = asked
-		? t.question(windows.length, name)
-		: busy
-			? t.updatingAll(windows.length - count("waiting", "updating"), windows.length)
+	const lost = count("lost") > 0;
+	const pending = windows.filter(isPending).length;
+	const busy = pending > 0;
+	// Those that an update leaves, or finds, are asked about once it ended.
+	const toAsk = count("asked");
+	const asked = toAsk > 0 && !busy;
+	const says = busy
+		? t.updatingAll(windows.length - toAsk - pending, windows.length - toAsk)
+		: asked
+			? t.question(toAsk, name)
 			: refused > 0
 				? t.notAll(refused, name)
-				: updated > 0
-					? t.allUpdated(updated, name)
-					: t.noneLeft(name);
+				: lost
+					? t.fileLost(name)
+					: updated > 0
+						? t.allUpdated(updated, name)
+						: t.noneLeft(name);
 	const act = () => {
 		// The button goes, and the answer has the focus.
 		title.current?.focus();
@@ -204,7 +299,7 @@ function Ask({ question: { file, windows }, onUpdate, onDismiss }: { question: Q
 		onDismiss();
 	};
 	return (
-		<div ref={box} class={`c-alert outdated c-alert--${asked || busy ? "info" : refused > 0 ? "warning" : "success"}`} role="group" aria-label={name}>
+		<div ref={box} class={`c-alert outdated c-alert--${asked || busy ? "info" : refused > 0 || lost ? "warning" : "success"}`} role="group" aria-label={name}>
 			<div class="outdated__text">
 				<p ref={title} class="outdated__title" role="status" tabIndex={-1}>
 					{says}
@@ -212,9 +307,13 @@ function Ask({ question: { file, windows }, onUpdate, onDismiss }: { question: Q
 				<ul class="outdated__windows">
 					{windows.map((w) => (
 						<li key={w.name}>
-							<Link class="c-link c-mono" href={`/rooms/${w.name}`}>
-								{w.name}
-							</Link>
+							{w.state === "absent" ? (
+								<span class="c-mono">{w.name}</span>
+							) : (
+								<Link class="c-link c-mono" href={`/rooms/${w.name}`}>
+									{w.name}
+								</Link>
+							)}
 							{w.state !== "asked" && w.state !== "refused" && (
 								<span class="c-muted outdated__state">
 									{w.state === "updated" && <Check class="i" size={14} aria-hidden="true" />}
@@ -230,7 +329,11 @@ function Ask({ question: { file, windows }, onUpdate, onDismiss }: { question: Q
 						</li>
 					))}
 				</ul>
-				{!busy && (asked || updated > 0) && <p class="c-muted">{asked ? t.help(windows.length) : t.goBack}</p>}
+				{!busy && (asked || updated > 0) && (
+					<p class="c-muted">
+						{asked ? t.help(toAsk) : t.goBack} {asked && others.length > 0 && t.others(others.length, new Intl.ListFormat(locale).format(others))}
+					</p>
+				)}
 				{asked ? (
 					<div class="outdated__actions">
 						<button class="c-btn c-btn--primary c-btn--sm" type="button" onClick={act}>

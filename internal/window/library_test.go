@@ -507,6 +507,16 @@ func TestReplaceNamesTheWindowsToUpdate(t *testing.T) {
 	names("once camille replaced it too", replace(f.camille, "the newest")(), "marketing/draft", "marketing/plan")
 	names("once olivier did again", replace(f.olivier, "the very newest")(), "marketing/plan", "olivier/site")
 
+	// The console finds the file and its Windows again with it, whatever names
+	// they take.
+	do[Window](t, f, f.camille, "rename_window", RenameInput{Window: "marketing/plan", Name: "strategy"})
+	do[library.File](t, f, person(f.camille), "rename_file", library.RenameFileInput{File: file, Name: "crew.jpg"})
+	renamed := end()
+	names("once camille renamed the photo and a Window", renamed, "marketing/strategy", "olivier/site")
+	if renamed.File.File != "marketing/crew.jpg" {
+		t.Errorf("once camille renamed the photo, finish_upload names it %s, want marketing/crew.jpg", renamed.File.File)
+	}
+
 	names("for a file that replaces nothing",
 		f.upload(t, f.olivier, library.StartInput{Room: "marketing", Name: "team.jpg", Size: 5}, strings.NewReader("other"))())
 }

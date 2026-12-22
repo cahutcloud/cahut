@@ -144,7 +144,7 @@ function senderTo(api: Console, room: string): Sender {
 		start: (input) => api.cahut("start_upload", { room, ...input }),
 		finish: async (input) => {
 			const added = await api.cahut("finish_upload", input);
-			questions.ask(added.file, added.outdated);
+			questions.ask(added.file, input.upload, added.outdated);
 			return added;
 		},
 		cancel: (upload) => api.cahut("cancel_upload", { upload }),
@@ -547,8 +547,11 @@ function FilePanel(props: {
 		if (changed) head.current?.scrollIntoView({ block: "center" });
 	}, [changed]);
 	// What a replacement asks is said there too, over the picture that came.
-	const asks = useQuestions(props.questions).find((q) => q.file === f.file)?.key;
-	const asked = useRef(asks);
+	// It stays when the update finds that another person renamed the file.
+	const list = useQuestions(props.questions);
+	const named = list.find((q) => q.file === f.file);
+	const asked = useRef(named?.key);
+	const asks = (list.find((q) => q.key === asked.current) ?? named)?.key;
 	useEffect(() => {
 		if (asks !== undefined && asks !== asked.current) head.current?.scrollIntoView({ block: "center" });
 		asked.current = asks;
@@ -573,7 +576,7 @@ function FilePanel(props: {
 			{(changed || asks !== undefined) && (
 				<div ref={head} class="file-says">
 					{changed && <Failure message={changed} />}
-					<OutdatedWindows questions={props.questions} file={f.file} onUpdated={props.onStale} />
+					{asks !== undefined && <OutdatedWindows questions={props.questions} only={asks} onUpdated={props.onStale} />}
 				</div>
 			)}
 			<FileView key={identity(f)} file={f} />
