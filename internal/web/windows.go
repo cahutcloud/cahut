@@ -1,7 +1,10 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -288,8 +291,9 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request, c *cahut.Cah
 	if p == "" {
 		p = "."
 	}
-	if info, err := fs.Stat(files, p); err == nil && info.IsDir() {
-		if _, err := fs.Stat(files, path.Join(p, "index.html")); err != nil {
+	info, err := fs.Stat(files, p)
+	if err == nil && info.IsDir() {
+		if info, err = fs.Stat(files, path.Join(p, "index.html")); err != nil {
 			http.NotFound(w, r)
 			return
 		}
@@ -300,12 +304,56 @@ func (s *Server) serveFiles(w http.ResponseWriter, r *http.Request, c *cahut.Cah
 	// the reader's session, and loads and calls only what its version
 	// declares. See docs/adr/0010-windows-in-a-csp-sandbox.md.
 	h := w.Header()
-	h.Set("Content-Security-Policy", win.Declaration.Policy(strings.TrimSuffix(s.cfg.BaseURL(c.Domain), "/")))
+	policy := win.Declaration.Policy(strings.TrimSuffix(s.cfg.BaseURL(c.Domain), "/"))
+	h.Set("Content-Security-Policy", policy)
 	// The sandbox makes the page's module scripts, fetch calls and fonts
 	// cross-origin requests; they carry no credentials.
 	h.Set("Access-Control-Allow-Origin", "*")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", referrer)
+	// Browsers ask each time whether the file they hold is still the one
+	// served, and its tag alone tells them.
 	h.Set("Cache-Control", "no-cache")
-	http.StripPrefix(prefix, http.FileServerFS(files)).ServeHTTP(w, r)
+	if err == nil {
+		h.Set("ETag", fileTag(win, info.ModTime(), policy))
+	}
+	http.StripPrefix(prefix, http.FileServer(undated{http.FS(files)})).ServeHTTP(w, r)
 }
+
+// fileTag returns the ETag of a file of the current version of the Window
+// win, modified at the given time and served with policy. Two versions never
+// share a tag. The time tells apart two versions of the same number, which a
+// server restored from a backup may publish, and the policy a file that a new
+// release of Cahut serves otherwise.
+func fileTag(win window.Served, modified time.Time, policy string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\n%d\n%d\n%s", win.UID, win.Version, modified.UnixNano(), policy))
+	return `"` + hex.EncodeToString(sum[:16]) + `"`
+}
+
+// undated is a file system without the dates of its files: http.FileServer
+// then sends no Last-Modified, and ignores the dates that requests carry. A
+// rollback puts back files older than those that browsers hold, which their
+// dates would take for unchanged.
+type undated struct{ http.FileSystem }
+
+func (u undated) Open(name string) (http.File, error) {
+	f, err := u.FileSystem.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return undatedFile{f}, nil
+}
+
+type undatedFile struct{ http.File }
+
+func (f undatedFile) Stat() (fs.FileInfo, error) {
+	info, err := f.File.Stat()
+	if err != nil {
+		return nil, err
+	}
+	return undatedInfo{info}, nil
+}
+
+type undatedInfo struct{ fs.FileInfo }
+
+func (undatedInfo) ModTime() time.Time { return time.Time{} }

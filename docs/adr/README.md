@@ -22,7 +22,7 @@ Each record states one architecture decision for Cahut: its context, what was de
 | [16](0016-oauth-for-ai-clients.md) | AI clients connect over OAuth, to the Rooms and the scope a person grants | Accepted, superseded in part by 17, 20 and 21 |
 | [17](0017-oauth-endpoints-on-port-443.md) | The OAuth endpoints that clients' servers call are on port 443 | Accepted, superseded in part by 20 |
 | [18](0018-project-pages-from-community-files.md) | The project pages are built from the community files of the repository | Accepted |
-| [19](0019-window-versions-access-and-declaration.md) | Windows keep two versions, open to an access, and declare what they call | Accepted, extended by 21, 22, 27, 30, 31, 32, 52, 53, 54 and 56, superseded in part by 45, 49 and 50 |
+| [19](0019-window-versions-access-and-declaration.md) | Windows keep two versions, open to an access, and declare what they call | Accepted, extended by 21, 22, 27, 30, 31, 32, 52, 53, 54 and 56, superseded in part by 45, 49, 50 and 66 |
 | [20](0020-console-under-a-path-of-port-443.md) | The console is served under `/console/` on port 443 | Accepted, extended by 43, superseded in part by 58 |
 | [21](0021-ais-knock-first.md) | An AI knocks first, and the person it acts for answers | Accepted, extended by 31 and 56 |
 | [22](0022-house-style-of-each-cahut.md) | Each Cahut has a house style, served to its Windows and given to AIs | Superseded by 49, but for the skill for Claude |
@@ -33,7 +33,7 @@ Each record states one architecture decision for Cahut: its context, what was de
 | [27](0027-previews-of-windows-in-the-console.md) | The console shows each Window in a live preview | Accepted, extended by 32, superseded in part by 50 |
 | [28](0028-ip-address-of-a-cahut-is-ipv4.md) | The IP address of a Cahut is an IPv4 address, for now | Accepted |
 | [29](0029-chatgpt-second-ai-client.md) | ChatGPT is the second AI client of the V0, through the same tools as Claude | Accepted, superseded in part by 49 and 57 |
-| [30](0030-kind-and-limits-of-each-cahut.md) | Each Cahut has a kind and limits, set by the administrators of its server | Accepted, extended by 42, 48, 56 and 64, superseded in part by 49 |
+| [30](0030-kind-and-limits-of-each-cahut.md) | Each Cahut has a kind and limits, set by the administrators of its server | Accepted, extended by 42, 48, 56, 64 and 67, superseded in part by 49 |
 | [31](0031-e-mail-through-a-relay.md) | Each Cahut sends e-mail through its own relay or that of its server | Accepted, superseded in part by 34 and 46, extended by 60 |
 | [32](0032-the-page-of-a-room.md) | The page of a Room shows its Windows in previews, or a Window that its owners choose, in the brand of Cahut until the house style | Accepted, extended by 33, superseded in part by 38 and 49 |
 | [33](0033-the-brand-of-cahut-until-the-house-style-has-a-look.md) | The pages of Cahut carry its brand until the house style has a look of its own | Superseded by 49 |
@@ -67,8 +67,10 @@ Each record states one architecture decision for Cahut: its context, what was de
 | [61](0061-a-guide-to-the-first-ai.md) | The console guides each person to a first AI, a first Window and a first share, and leads to the listing of its Cahut in the directory of Claude | Accepted, superseded in part by 63 |
 | [62](0062-a-sign-in-refused-during-a-wait-does-not-prolong-it.md) | A sign-in refused during a wait does not prolong it, and its refusal says when the wait ends | Accepted |
 | [63](0063-chatgpt-on-every-plan.md) | ChatGPT publishes on every plan, and the first steps no longer ask for its plan | Accepted |
-| [64](0064-the-skills-of-a-cahut.md) | A Cahut keeps the skills of its team and of each person, and every AI connected to it finds them in its list of tools | Accepted, extended by 65 |
+| [64](0064-the-skills-of-a-cahut.md) | A Cahut keeps the skills of its team and of each person, and every AI connected to it finds them in its list of tools | Accepted, extended by 65 and 67 |
 | [65](0065-the-list-of-tools-under-48-kb.md) | The list of tools stays under 48 KB | Accepted |
+| [66](0066-an-update-gives-what-changes.md) | An update gives a Window only what changes, and every other file stays | Accepted |
+| [67](0067-a-library-of-files-in-each-room.md) | Each Room has a library of files, which people fill from the console or a link of their AI, and which AIs place in Windows | Accepted |
 
 Records 1 to 7 call an instance of Cahut a home, and speak of Doors. Since record 8, an instance is a Cahut, and each Window has its own access level, without Doors.
 
