@@ -7,7 +7,7 @@ const fr: Dictionary = {
 	meta: {
 		title: 'Cahut : une maison pour publier et partager ce que fabriquent vos IA',
 		description:
-			"Publiez les documents, présentations, tableaux de bord et petites applis que fabriquent vos IA en pages à votre adresse, partagez-les par un lien et travaillez dessus en équipe, sur votre propre serveur, quelle que soit l'IA qui les a faits. Cahut est en début de développement.",
+			"Publiez les documents, présentations, tableaux de bord et petites applis que fabriquent vos IA en pages à votre adresse, partagez-les par un lien et travaillez dessus en équipe, sur votre propre serveur, quelle que soit l'IA qui les a faits. Libre et open source.",
 		imageAlt:
 			'Votre maison pour publier et partager ce que fabriquent vos IA. Documents, présentations, tableaux de bord et applis, sur votre propre serveur.',
 		locale: 'fr_FR',
@@ -31,7 +31,7 @@ const fr: Dictionary = {
 		footer: { cahut: 'Cahut', project: 'Projet', follow: 'Suivre' },
 		signature: 'Votre maison pour publier et partager ce que fabriquent vos IA.',
 		about:
-			"Cahut est un projet open source personnel d'Olivier Durand, indépendant de toute entreprise et de tout fournisseur d'IA. Elle est en début de développement.",
+			"Cahut est un projet open source personnel d'Olivier Durand, indépendant de toute entreprise et de tout fournisseur d'IA.",
 		hosted: ['My Cahut, à my.cahut.cloud, est offerte par ', ' en soutien au projet.'],
 		theme: { dark: 'Passer au thème sombre', light: 'Passer au thème clair', short: 'Thème' },
 		language: { label: 'English version', short: 'EN' },
@@ -47,7 +47,7 @@ const fr: Dictionary = {
 	},
 
 	hero: {
-		status: 'En début de développement : la première version fonctionne',
+		status: 'La version 1.6 est sortie : voir où en est Cahut',
 		title: ['Vous demandez.', 'Votre IA publie.', 'Vous partagez.'],
 		lead: "Cahut est l'endroit où vos IA publient ce qu'elles font pour vous : un CV, un deck, un tableau de bord, un petit jeu. Chaque page arrive à sa propre adresse, dans votre Cahut, et c'est vous qui décidez qui peut l'ouvrir.",
 		install: 'Installer sur mon serveur',
@@ -75,14 +75,14 @@ const fr: Dictionary = {
 			{
 				layer: 'Créer',
 				who: 'Les IA',
-				what: "Claude, ChatGPT, Mistral, Copilot et d'autres fabriquent le contenu : documents, présentations, tableaux de bord, applis.",
-				tags: ['Claude', 'ChatGPT', 'Mistral', 'Copilot'],
+				what: "Claude, ChatGPT, Mistral Vibe, Gemini et d'autres fabriquent le contenu : documents, présentations, tableaux de bord, applis.",
+				tags: ['Claude', 'ChatGPT', 'Mistral Vibe', 'Gemini'],
 			},
 			{
 				layer: 'Publier, partager, travailler ensemble',
 				who: 'Cahut, sur votre serveur',
-				what: "Une page à votre adresse, un lien ouvert aux bonnes personnes, des Rooms où l'équipe et ses IA travaillent, les versions, les commentaires, la recherche, l'export et le Logbook.",
-				tags: ['Publier', 'Partager', 'Rooms', 'Versions', 'Commentaires', 'Recherche', 'Export', 'Logbook'],
+				what: "Une page à votre adresse, un lien ouvert aux bonnes personnes, des Rooms où l'équipe et ses IA travaillent, les versions, la recherche, les fichiers de chaque Room, les données de chaque page et le Logbook.",
+				tags: ['Publier', 'Partager', 'Rooms', 'Versions', 'Recherche', 'Fichiers', 'Données', 'Logbook'],
 			},
 			{
 				layer: 'Lire',
@@ -192,7 +192,7 @@ const fr: Dictionary = {
 			{
 				title: "Un deck d'investisseurs",
 				prompt: 'Prépare le deck de notre levée de fonds de 2,5 M€ à partir de ces chiffres, et publie-le pour les investisseurs.',
-				text: 'Quatorze slides animées, des graphiques qui se dessinent, et le moteur de deck de Cahut : flèches, plein écran, vue de toutes les slides.',
+				text: 'Quatorze slides animées, des graphiques qui se dessinent, et son propre moteur de deck : flèches, plein écran, vue de toutes les slides.',
 			},
 			{
 				title: 'Un tableau de bord en direct',
@@ -220,26 +220,26 @@ const fr: Dictionary = {
 		alone: "L'IA le fait seule",
 		aloneItems: [
 			'Publier ou mettre à jour une Window (la version précédente est gardée)',
-			'Restreindre un accès, prolonger une durée de vie',
-			'Déployer une appli dans les limites fixées',
+			"Ouvrir une Window à sa Room, à sa Cahut ou à qui a sa Key, jusqu'à une date",
+			'Mettre une Window à la corbeille, et la restaurer',
 			'Revenir à la version précédente',
-			'Lancer une sauvegarde',
+			"Changer les données d'une Window, après une copie où revenir",
 		],
 		irreversible: 'Irréversible',
 		approves: 'Un humain approuve',
 		approvedItems: [
-			'Supprimer définitivement une Window, une appli ou une base de données',
+			"Supprimer définitivement une Window de la corbeille, ou une Room d'équipe",
 			'Rendre une Window publique',
-			'Ajouter une personne à une Cahut',
-			"Changer les droits d'une personne ou d'une IA",
-			'Effacer des sauvegardes ou changer leur destination',
+			'Ajouter une personne à une Cahut, ou en supprimer une',
+			"Changer le rôle d'une personne, les membres d'une Room ou leurs rôles, ou élargir ce qu'atteint une IA",
+			"Retirer une table ou une colonne des données d'une Window",
 		],
 		try: 'Essayez : répondez à la demande.',
 		principlesTitle: "Sept principes tiennent l'ensemble.",
 		principles: [
 			{
 				title: 'Des opérations bornées',
-				text: "L'IA agit par des opérations typées (publier une page, créer une base de données, partager un lien), jamais par un shell libre, par MCP comme par SSH.",
+				text: "L'IA agit par des opérations typées, par MCP (publier une Window, changer ses données, créer un lien de partage), jamais par un shell libre.",
 			},
 			{
 				title: 'Réversible ou approuvé',
@@ -247,7 +247,7 @@ const fr: Dictionary = {
 			},
 			{
 				title: "L'IA déclare ce qu'elle publie",
-				text: "Chaque publication dit ce qu'elle contient et ce qu'elle fait : une appli qui collecte des données, appelle l'extérieur, ouvre un formulaire.",
+				text: "Chaque version d'une Window dit si ses pages lancent des scripts, les origines qu'elles chargent et appellent, où partent leurs formulaires, et les données qu'elles gardent.",
 			},
 			{
 				title: 'Des droits par agent',
@@ -259,11 +259,11 @@ const fr: Dictionary = {
 			},
 			{
 				title: 'Les données restent chez vous',
-				text: "Tout vit sur votre serveur. Ce qu'une IA lit part chez l'entreprise qui la fait tourner. Les sauvegardes ne partent que vers le stockage externe que vous choisissez.",
+				text: "Les Windows, leurs données, les fichiers de vos Rooms et le Logbook vivent sur votre serveur. Ce qu'une IA lit part chez l'entreprise qui la fait tourner.",
 			},
 			{
 				title: 'Isolation',
-				text: "Chaque Window tourne dans un bac à sable : ses scripts ne peuvent lire ni les autres Windows, ni la console, ni la session du lecteur. Chaque appli tourne dans un conteneur sans privilèges, avec ses propres limites de ressources. Les Cahuts d'un même serveur ne partagent que la machine.",
+				text: "Chaque Window tourne dans un bac à sable : ses scripts ne peuvent lire ni les autres Windows, ni la console, ni la session du lecteur. Le SQL de ses données tourne dans un processus à part, confiné par Landlock sous Linux. Les Cahuts d'un même serveur ne partagent que la machine.",
 			},
 		],
 	},
@@ -303,8 +303,8 @@ const fr: Dictionary = {
 
 	features: {
 		label: 'Fonctionnalités',
-		title: 'Ce qui sort au lancement',
-		lead: "Le périmètre complet sort au lancement, sans version d'essai réduite. Aujourd'hui, la première version fonctionne : elle s'installe sur un serveur, connecte Claude et ChatGPT, reçoit vos photos, vidéos et PDF, publie et partage documents, présentations, tableaux de bord et sites, garde ce qu'écrivent leurs lecteurs, les retrouve par tag ou par mot, réunit une équipe dans des Rooms, et donne à chaque IA les skills de l'équipe. Les applis, les commentaires, l'export, l'authentification unique et les sauvegardes sont la cible.",
+		title: "Ce que Cahut fait aujourd'hui",
+		lead: "Tout ce qui suit marche dans la dernière version. Les commentaires, l'authentification unique, les sauvegardes, les applis qui tournent sur le serveur et l'export en PDF et en PowerPoint ne sont pas encore construits : ils viennent ensuite, dans l'ordre de la feuille de route et sans dates.",
 		groups: [
 			{
 				title: 'Publier',
@@ -313,10 +313,6 @@ const fr: Dictionary = {
 					{
 						area: 'Pages',
 						text: 'Documents, présentations, tableaux de bord et sites statiques, chacun à sa propre adresse dans sa Room.',
-					},
-					{
-						area: 'Applis',
-						text: "Des environnements prédéfinis, comme Node et Python, et un mode Dockerfile avancé. Variables et secrets, bases PostgreSQL ou SQLite, journaux d'exécution, limites de ressources.",
 					},
 					{ area: 'Versions', text: 'Deux versions gardées par publication. Retour arrière en un geste.' },
 					{
@@ -331,7 +327,6 @@ const fr: Dictionary = {
 						area: 'Données',
 						text: "Une base SQLite pour chaque page, sur votre serveur : sondages, formulaires, pétitions et suivis gardent ce qu'écrivent leurs lecteurs.",
 					},
-					{ area: 'Export', text: 'PDF et PowerPoint, pour les destinataires encore sur Office.' },
 				],
 			},
 			{
@@ -340,7 +335,7 @@ const fr: Dictionary = {
 				features: [
 					{
 						area: 'Accès des IA',
-						text: "Un serveur MCP natif (HTTP, OAuth) et une skill par client d'IA, en plugin quand le client le permet : Claude d'abord, puis ChatGPT, Mistral, Copilot et d'autres. Un accès SSH limité aux mêmes opérations, pour les IA en terminal.",
+						text: 'Un serveur MCP natif en HTTP, avec OAuth ou un jeton personnel, pour Claude, ChatGPT, Mistral Vibe et tout client MCP. Une skill apprend à Claude à faire des Windows et à les publier, en plugin pour Claude Code.',
 					},
 					{
 						area: 'Skills',
@@ -354,20 +349,19 @@ const fr: Dictionary = {
 				features: [
 					{
 						area: 'Partage',
-						text: 'Par lien, Window par Window : sa Room seulement, interne (toute la Cahut), une Key (un mot de passe) ou public, avec une date de fin facultative.',
+						text: "Par lien, Window par Window : sa Room seulement, interne (toute la Cahut), une Key (un mot de passe) ou public, avec une date de fin facultative. Les liens de partage ouvrent une Window sans compte, jusqu'à leur fin.",
 					},
 					{
 						area: 'Invitations',
 						text: 'Une Window envoyée par e-mail, aux personnes de la Cahut ou au-dehors, avec un lien personnel qui tient lieu de Key.',
 					},
-					{ area: 'Commentaires', text: 'Les retours des lecteurs, directement sur les pages.' },
 					{
 						area: 'Personnes et Rooms',
 						text: "Les personnes de chaque Cahut et ses administrateurs, une Room personnelle pour chacun, et des Rooms d'équipe avec propriétaires et membres, où les personnes et leurs IA travaillent sur les mêmes Windows.",
 					},
 					{
 						area: 'Connexion',
-						text: "Des comptes propres à chaque Cahut, et l'authentification unique avec OpenID Connect : Google, Microsoft Entra, Okta et d'autres.",
+						text: 'Des comptes propres à chaque Cahut, avec un lien par e-mail pour un mot de passe oublié.',
 					},
 				],
 			},
@@ -381,7 +375,7 @@ const fr: Dictionary = {
 					},
 					{
 						area: 'Console web',
-						text: 'Voir ce qui est publié, partager, commenter, approuver les actions irréversibles, administrer le serveur et ses Cahuts, sous /console/ de chaque Cahut.',
+						text: "En anglais et en français. Sous /console/ de chaque Cahut : voir ce qui est publié, partager, approuver les actions irréversibles et lire le Logbook. Sous /server/, les administrateurs du serveur s'occupent de chaque Cahut.",
 					},
 					{
 						area: 'Domaines et TLS',
@@ -400,12 +394,8 @@ const fr: Dictionary = {
 						text: "L'historique de chaque action : qui, quelle IA, au nom de qui, avec quel résultat.",
 					},
 					{
-						area: 'Sauvegardes',
-						text: 'Facultatives, vers un stockage externe S3 ou SFTP. Restauration depuis la console.',
-					},
-					{
 						area: 'Mises à jour',
-						text: 'Automatiques, vérifiées auprès des versions publiées sur GitHub, avec retour arrière.',
+						text: 'Chaque jour, depuis les releases signées sur GitHub, avec un instantané des bases de données et un retour arrière.',
 					},
 				],
 			},
@@ -460,15 +450,15 @@ const fr: Dictionary = {
 		title: 'Où en est Cahut',
 		lead: "Cahut est un projet personnel d'Olivier Durand, indépendant de toute entreprise et de tout fournisseur d'IA. Elle est écrite en Go, en public, une étape après l'autre.",
 		steps: [
-			"Protéger le nom : organisation GitHub, noms des paquets, recherche d'antériorité de marque.",
-			"Écrire l'architecture cible : comparer les options et trancher, avec leurs raisons.",
-			'Construire la première tranche verticale en Go : installer sur un serveur, publier une page par MCP, la servir en HTTPS.',
-			'Preuve de concept : Cahut installée sur un VPS vierge, une IA qui publie une présentation par MCP, la console.',
-			"Feuille de route jusqu'au lancement public.",
+			'La première version, en octobre 2026 : installer sur un serveur, publier par MCP, partager par un lien, Knock first et le Logbook.',
+			"La version 1.0, le 31 octobre 2026 : chaque Window garde ce qu'écrivent ses lecteurs, dans une base de données à elle.",
+			'La version 1.4, le 17 novembre 2026 : une équipe écrit ses skills une fois, et chaque IA peut les lire.',
+			'La version 1.6, le 22 décembre 2026 : chaque Room garde des photos, des vidéos et des PDF, que les IA placent dans des Windows.',
+			"Les commentaires, l'authentification unique et les sauvegardes, puis les applis en conteneurs, et l'export en PDF et en PowerPoint. Sans dates.",
 		],
-		underWay: 'En cours',
+		underWay: 'Ensuite',
 		more: 'La feuille de route complète',
-		criteriaTitle: 'Prêt pour le lancement quand',
+		criteriaTitle: 'Cinq critères, remplis le 27 octobre 2026',
 		criterion: 'Critère',
 		threshold: 'Seuil',
 		criteria: [
@@ -501,7 +491,7 @@ const fr: Dictionary = {
 		},
 		descriptions: {
 			governance: "Qui décide dans le projet Cahut, ses principes, ses rôles, comment il grandit, et ce que fait l'argent.",
-			roadmap: "Les lots de Cahut, ce qui marche aujourd'hui, et ce qui la rend prête pour le lancement.",
+			roadmap: "Les lots de Cahut, ce qui marche aujourd'hui, et ce qui vient ensuite.",
 			contribute:
 				"Ce qui aide Cahut tout de suite, ce qui se discute d'abord, comment une pull request entre, et les règles des contributions faites avec une IA.",
 			support: "Où demander de l'aide sur Cahut, comment bien demander, et à quoi s'attendre.",
@@ -517,7 +507,7 @@ const fr: Dictionary = {
 		},
 		roadmap: {
 			title: 'Feuille de route',
-			lead: "Cahut se construit par lots, chacun une tranche qui fonctionne de l'IA au lecteur. Leur ordre est fixé, leurs dates ne le sont pas : les jalons du dépôt disent où en est chaque lot.",
+			lead: "Cahut se construit par lots, chacun une tranche qui fonctionne de l'IA au lecteur. Les quatorze ci-dessous sont faits. La suite a un ordre, et pas de dates.",
 			batchesTitle: 'Les lots',
 			batch: 'Lot',
 			states: { done: 'Fait', next: 'Prochain' },
@@ -581,7 +571,7 @@ const fr: Dictionary = {
 			],
 			milestones: 'Les jalons sur GitHub',
 			todayTitle: "Ce qui marche aujourd'hui",
-			todayLead: "Les lots 0 à 13 sont faits, et la première version a rempli les critères de réussite sur un serveur vierge. Aujourd'hui, dans une Cahut :",
+			todayLead: 'Les lots 0 à 13 sont faits. Dans une Cahut, avec la version 1.6, sortie le 22 décembre 2026 :',
 			today: [
 				"Une commande qui installe un serveur Linux, un premier démarrage dans le navigateur, et des mises à jour quotidiennes depuis les releases signées, avec retour arrière.",
 				"Un service sur un serveur Linux, qui porte une ou plusieurs Cahuts, chacune à son domaine avec son certificat, ou à l'adresse IPv4 du serveur tant qu'elle n'en a pas.",
@@ -590,7 +580,7 @@ const fr: Dictionary = {
 				"Deux consoles web, en anglais et en français : celle de chaque Cahut, pour ses personnes, avec Knocks, Rooms, Windows, Logbook, personnes, IA connectées, jetons personnels et e-mail ; et celle du serveur, où ses administrateurs règlent et modèrent chaque Cahut.",
 				"Des clients d'IA qui se connectent par OAuth, comme claude.ai, Claude Code, Mistral Vibe et ChatGPT, aux Rooms et dans la portée qu'une personne accorde, ou avec un jeton personnel.",
 				"Des Windows publiées par MCP : documents, présentations, tableaux de bord et sites statiques, servis dans un bac à sable qui les tient à ce que leur IA déclare charger et appeler.",
-				"Deux versions de chaque Window avec retour en arrière, une corbeille, et un accès : Room seulement, interne, avec une Key ou public, jusqu'à une date.",
+				"Deux versions de chaque Window avec retour en arrière, une corbeille, et un accès : Room seulement, interne, avec une Key ou public, jusqu'à une date. Des liens de partage ouvrent une Window sans compte, jusqu'à leur fin.",
 				'Des tags sur les Windows, et une recherche dans leurs titres, descriptions, tags et pages, dans la console et pour les IA.',
 				"Les fichiers de chaque Room : photos, vidéos, PDF et autres, jusqu'à 500 Mo chacun, envoyés depuis la console, ou depuis un téléphone par le lien que donne une IA. Cahut efface le lieu où les photos et les vidéos ont été prises, sauf si vous gardez les originaux. Une IA voit en petit celles qu'elle demande, et les place dans des Windows par leurs noms.",
 				"Les données de chaque Window, dans une base SQLite à elle sur le serveur : sondages, formulaires, pétitions et suivis gardent ce qu'écrivent leurs lecteurs, et les membres de sa Room et leurs IA les lisent et les changent, avec des copies où revenir.",
@@ -605,8 +595,8 @@ const fr: Dictionary = {
 				"Pas encore de sauvegardes : gardez des instantanés de votre serveur, et ne confiez pas encore à Cahut un travail que vous ne pouvez pas perdre.",
 			statusText: 'La documentation garde le détail, domaine par domaine :',
 			status: 'Où en est Cahut',
-			afterTitle: 'Après la première version',
-			afterLead: 'Puis, vers le périmètre complet du lancement, à peu près dans cet ordre :',
+			afterTitle: 'Ensuite',
+			afterLead: 'Pas encore construit. À peu près dans cet ordre, et sans dates :',
 			after: [
 				"Les commentaires, l'authentification unique, et les sauvegardes et leur restauration.",
 				'Les applis dans des conteneurs sans privilèges : environnements, mode Dockerfile, bases de données, secrets, journaux et limites de ressources.',
