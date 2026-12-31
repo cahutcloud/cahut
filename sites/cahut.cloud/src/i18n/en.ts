@@ -6,7 +6,7 @@ export default {
 	meta: {
 		title: 'Cahut: a home to publish and share what your AIs make',
 		description:
-			'Publish the documents, slide decks, dashboards and small apps your AIs make as pages at your address, share them by link and work on them as a team, on your own server, whichever AI made them. Cahut is in early development.',
+			'Publish the documents, slide decks, dashboards and small apps your AIs make as pages at your address, share them by link and work on them as a team, on your own server, whichever AI made them. Free and open source.',
 		imageAlt:
 			'Your home to publish and share what your AIs make. Documents, decks, dashboards and apps, on your own server.',
 		locale: 'en_US',
@@ -30,7 +30,7 @@ export default {
 		footer: { cahut: 'Cahut', project: 'Project', follow: 'Follow' },
 		signature: 'Your home to publish and share what your AIs make.',
 		about:
-			'Cahut is a personal open source project by Olivier Durand, independent of any company and of any AI vendor. It is in early development.',
+			'Cahut is a personal open source project by Olivier Durand, independent of any company and of any AI vendor.',
 		// Around the link to Tetra7.
 		hosted: ['My Cahut, at my.cahut.cloud, is offered by ', ' in support of the project.'],
 		theme: { dark: 'Switch to the dark theme', light: 'Switch to the light theme', short: 'Theme' },
@@ -48,7 +48,7 @@ export default {
 	},
 
 	hero: {
-		status: 'In early development: the first version works',
+		status: 'Version 1.6 is out: see where Cahut stands',
 		// One line each: what you do, what your AI does, what you do next.
 		title: ['You ask.', 'Your AI publishes.', 'You share.'],
 		lead: 'Cahut is where your AIs publish what they make for you: a CV, a deck, a dashboard, a small game. Each page gets its own address, in your Cahut, and you decide who can open it.',
@@ -78,14 +78,14 @@ export default {
 			{
 				layer: 'Create',
 				who: 'The AIs',
-				what: 'Claude, ChatGPT, Mistral, Copilot and others make the content: documents, decks, dashboards, apps.',
-				tags: ['Claude', 'ChatGPT', 'Mistral', 'Copilot'],
+				what: 'Claude, ChatGPT, Mistral Vibe, Gemini and others make the content: documents, decks, dashboards, apps.',
+				tags: ['Claude', 'ChatGPT', 'Mistral Vibe', 'Gemini'],
 			},
 			{
 				layer: 'Publish, share, work together',
 				who: 'Cahut, on your server',
-				what: 'A page at your address, a link opened to the right people, Rooms where the team and its AIs work, versions, comments, search, export and the Logbook.',
-				tags: ['Publish', 'Share', 'Rooms', 'Versions', 'Comments', 'Search', 'Export', 'Logbook'],
+				what: 'A page at your address, a link opened to the right people, Rooms where the team and its AIs work, versions, search, the files of each Room, the data of each page and the Logbook.',
+				tags: ['Publish', 'Share', 'Rooms', 'Versions', 'Search', 'Files', 'Data', 'Logbook'],
 			},
 			{
 				layer: 'Read',
@@ -201,7 +201,7 @@ export default {
 			{
 				title: 'An investor deck',
 				prompt: 'Prepare the deck for our €2.5M fundraise from these figures, and publish it for the investors.',
-				text: "Fourteen animated slides, charts that draw themselves, and Cahut's deck engine: arrow keys, full screen, a view of all the slides.",
+				text: 'Fourteen animated slides, charts that draw themselves, and a deck engine of its own: arrow keys, full screen, a view of all the slides.',
 			},
 			{
 				title: 'A live dashboard',
@@ -229,26 +229,26 @@ export default {
 		alone: 'The AI does it alone',
 		aloneItems: [
 			'Publish or update a Window (the previous version is kept)',
-			'Restrict access, extend a lifetime',
-			'Deploy an app within the set limits',
+			'Open a Window to its Room, its Cahut or anyone with its Key, until a date',
+			'Put a Window in the trash, and restore it',
 			'Roll back to the previous version',
-			'Run a backup',
+			'Change the data of a Window, after a copy to go back to',
 		],
 		irreversible: 'Irreversible',
 		approves: 'A human approves',
 		approvedItems: [
-			'Permanently delete a Window, an app or a database',
+			'Permanently delete a Window from the trash, or a team Room',
 			'Make a Window public',
-			'Add a person to a Cahut',
-			'Change the permissions of a user or an AI',
-			'Erase backups or change their destination',
+			'Add a person to a Cahut, or delete one',
+			'Change the role of a person, the members of a Room or their roles, or widen the reach of an AI',
+			'Remove a table or a column from the data of a Window',
 		],
 		try: 'Try it: answer the request.',
 		principlesTitle: 'Seven principles hold it together.',
 		principles: [
 			{
 				title: 'Bounded operations',
-				text: 'The AI acts through typed operations (publish a page, create a database, share a link), never through a free shell, over MCP as over SSH.',
+				text: 'The AI acts through typed operations over MCP (publish a Window, change its data, make a share link), never through a free shell.',
 			},
 			{
 				title: 'Reversible or approved',
@@ -256,7 +256,7 @@ export default {
 			},
 			{
 				title: 'The AI declares what it publishes',
-				text: 'Each publication states what it contains and what it does: an app that collects data, calls out, opens a form.',
+				text: 'Each version of a Window states whether its pages run scripts, the origins they load from and call, where their forms send, and the data they keep.',
 			},
 			{
 				title: 'Per-agent permissions',
@@ -268,11 +268,11 @@ export default {
 			},
 			{
 				title: 'Data stays home',
-				text: 'Everything lives on your server. What an AI reads goes to the company that runs it. Backups only go to the external storage you choose.',
+				text: 'Windows, their data, the files of your Rooms and the Logbook live on your server. What an AI reads goes to the company that runs it.',
 			},
 			{
 				title: 'Isolation',
-				text: "Each Window runs in a sandbox: its scripts cannot read the other Windows, the console or the reader's session. Each app runs in an unprivileged container with its own resource limits. The Cahuts of one server share nothing but the machine.",
+				text: "Each Window runs in a sandbox: its scripts cannot read the other Windows, the console or the reader's session. The SQL of its data runs in a separate process, confined by Landlock on Linux. The Cahuts of one server share nothing but the machine.",
 			},
 		],
 	},
@@ -308,8 +308,8 @@ export default {
 
 	features: {
 		label: 'Features',
-		title: 'What ships at launch',
-		lead: 'The full scope ships at launch, with no reduced trial version. Today, the first version works: it installs on a server, connects Claude and ChatGPT, takes your photos, videos and PDFs, publishes and shares documents, decks, dashboards and sites, keeps what their readers write, finds them by tag or by word, gathers a team in Rooms, and gives every AI the skills of the team. Apps, comments, export, single sign-on and backups are the target.',
+		title: 'What Cahut does today',
+		lead: 'Everything below works in the latest release. Comments, single sign-on, backups, apps that run on the server, and export to PDF and PowerPoint are not built yet: they come next, in the order of the roadmap and without dates.',
 		groups: [
 			{
 				title: 'Publish',
@@ -318,10 +318,6 @@ export default {
 					{
 						area: 'Pages',
 						text: 'Documents, decks, dashboards and static sites, each at its own address in its Room.',
-					},
-					{
-						area: 'Apps',
-						text: 'Predefined runtimes, such as Node and Python, and an advanced Dockerfile mode. Variables and secrets, PostgreSQL or SQLite databases, runtime logs, resource limits.',
 					},
 					{ area: 'Versions', text: 'Two versions kept per publication. Roll back in one gesture.' },
 					{ area: 'Search', text: 'Find any page, deck or dashboard of your Rooms by a word of it or a tag.' },
@@ -333,7 +329,6 @@ export default {
 						area: 'Data',
 						text: 'A SQLite database for each page, on your server: polls, forms, petitions and trackers keep what their readers write.',
 					},
-					{ area: 'Export', text: 'PDF and PowerPoint, for recipients still on Office.' },
 				],
 			},
 			{
@@ -342,7 +337,7 @@ export default {
 				features: [
 					{
 						area: 'AI access',
-						text: 'A native MCP server (HTTP, OAuth) and one skill per AI client, packaged as a plugin where the client allows it: Claude first, then ChatGPT, Mistral, Copilot and others. SSH access limited to the same operations, for terminal AIs.',
+						text: 'A native MCP server over HTTP, with OAuth or a personal token, for Claude, ChatGPT, Mistral Vibe and any MCP client. A skill teaches Claude to make Windows and publish them, packaged as a plugin for Claude Code.',
 					},
 					{
 						area: 'Skills',
@@ -356,20 +351,19 @@ export default {
 				features: [
 					{
 						area: 'Sharing',
-						text: 'By link, Window by Window: its Room only, internal (everyone in the Cahut), a Key (a password) or public, with an optional end date.',
+						text: 'By link, Window by Window: its Room only, internal (everyone in the Cahut), a Key (a password) or public, with an optional end date. Share links open a Window without an account, until they end.',
 					},
 					{
 						area: 'Invitations',
 						text: 'A Window sent by e-mail, to people of the Cahut or outside it, with a personal link in place of its Key.',
 					},
-					{ area: 'Comments', text: 'Reader feedback directly on the pages.' },
 					{
 						area: 'Users and Rooms',
 						text: 'The people of each Cahut and its admins, a personal Room for each person, and team Rooms with owners and members, where people and their AIs work on the same Windows.',
 					},
 					{
 						area: 'Sign-in',
-						text: 'Accounts of each Cahut, and single sign-on with OpenID Connect: Google, Microsoft Entra, Okta and others.',
+						text: 'Accounts of each Cahut, with a link by e-mail for a forgotten password.',
 					},
 				],
 			},
@@ -383,7 +377,7 @@ export default {
 					},
 					{
 						area: 'Web console',
-						text: 'See what is published, share, comment, approve irreversible actions, administer the server and its Cahuts, under /console/ of each Cahut.',
+						text: 'In English and French. Under /console/ of each Cahut: see what is published, share, approve irreversible actions and read the Logbook. Under /server/, the administrators of the server look after every Cahut.',
 					},
 					{
 						area: 'Domains and TLS',
@@ -398,8 +392,10 @@ export default {
 						text: 'Anyone reports a Window, without an account. The administrators of the Cahut and of its server read the reports in the console, withdraw a Window with a reason, and reinstate it.',
 					},
 					{ area: 'Logbook', text: 'The history of every action: who, which AI, on whose behalf, with what result.' },
-					{ area: 'Backups', text: 'Optional, to external S3 or SFTP storage. Restore from the console.' },
-					{ area: 'Updates', text: 'Automatic, checked against the releases published on GitHub, with rollback.' },
+					{
+						area: 'Updates',
+						text: 'Daily, from the signed releases on GitHub, with a snapshot of the databases and a rollback.',
+					},
 				],
 			},
 		],
@@ -448,16 +444,17 @@ export default {
 		label: 'Roadmap',
 		title: 'Where Cahut stands',
 		lead: 'Cahut is a personal project by Olivier Durand, independent of any company and of any AI vendor. It is written in Go, in the open, one step at a time.',
+		// Four releases, then what is not built yet, which the badge marks.
 		steps: [
-			'Protect the name: GitHub organization, package names, trademark search.',
-			'Write the target architecture: compare the options and settle them, with their reasons.',
-			'Build the first vertical slice in Go: install on a server, publish a page over MCP, serve it over HTTPS.',
-			'Proof of concept: Cahut installed on a fresh VPS, an AI publishing a deck over MCP, the console.',
-			'Roadmap to the public launch.',
+			'The first version, in October 2026: install on a server, publish over MCP, share by link, Knock first and the Logbook.',
+			'Version 1.0, on 31 October 2026: each Window keeps what its readers write, in a database of its own.',
+			'Version 1.4, on 17 November 2026: a team writes its skills once, and every AI can read them.',
+			'Version 1.6, on 22 December 2026: each Room keeps photos, videos and PDFs, which AIs place in Windows.',
+			'Comments, single sign-on and backups, then apps in containers, and export to PDF and PowerPoint. No dates.',
 		],
-		underWay: 'Under way',
+		underWay: 'Next',
 		more: 'The full roadmap',
-		criteriaTitle: 'Ready for launch when',
+		criteriaTitle: 'Five criteria, met on 27 October 2026',
 		criterion: 'Criterion',
 		threshold: 'Threshold',
 		criteria: [
@@ -484,7 +481,7 @@ export default {
 		},
 		descriptions: {
 			governance: 'Who decides in the Cahut project, its principles, its roles, how it grows, and what the money does.',
-			roadmap: 'The batches of Cahut, what works today, and what makes it ready for launch.',
+			roadmap: 'The batches of Cahut, what works today, and what comes next.',
 			contribute:
 				'What helps Cahut right away, what to discuss first, how a pull request gets in, and the rules for contributions made with an AI.',
 			support: 'Where to ask for help with Cahut, how to ask well, and what to expect.',
@@ -501,7 +498,7 @@ export default {
 		},
 		roadmap: {
 			title: 'Roadmap',
-			lead: 'Cahut is built in batches, each one a working slice from the AI to the reader. Their order is set, their dates are not: the milestones of the repository say where each batch stands.',
+			lead: 'Cahut is built in batches, each one a working slice from the AI to the reader. The fourteen below are done. What comes next has an order, and no dates.',
 			batchesTitle: 'The batches',
 			batch: 'Batch',
 			states: { done: 'Done', next: 'Next' },
@@ -565,7 +562,7 @@ export default {
 			],
 			milestones: 'The milestones on GitHub',
 			todayTitle: 'What works today',
-			todayLead: 'Batches 0 to 13 are done, and the first version met the success criteria on a fresh server. In a Cahut, today:',
+			todayLead: 'Batches 0 to 13 are done. In a Cahut, with version 1.6, released on 22 December 2026:',
 			today: [
 				'One command that installs a Linux server, a first start in the browser, and daily updates from signed releases, with a rollback.',
 				'One service on a Linux server, holding one or more Cahuts, each at its own domain with its certificate, or at the IPv4 address of the server until it has one.',
@@ -574,7 +571,7 @@ export default {
 				'Two web consoles, in English and French: that of each Cahut, for its people, with Knocks, Rooms, Windows, the Logbook, people, connected AIs, personal tokens and e-mail; and that of the server, where its administrators set and moderate every Cahut.',
 				'AI clients that connect over OAuth, such as claude.ai, Claude Code, Mistral Vibe and ChatGPT, to the Rooms and the scope a person grants, or with a personal token.',
 				'Windows published over MCP: documents, decks, dashboards and static sites, served in a sandbox that holds them to what their AI declares they load and call.',
-				'Two versions of each Window with a rollback, a trash, and an access: Room only, internal, with a Key or public, until a date.',
+				'Two versions of each Window with a rollback, a trash, and an access: Room only, internal, with a Key or public, until a date. Share links open a Window without an account, until they end.',
 				'Tags on Windows, and a search of their titles, descriptions, tags and pages, in the console and for AIs.',
 				'The files of each Room: photos, videos, PDFs and others, up to 500 MB each, sent from the console, or from a phone at the link that an AI gives. Cahut erases where photos and videos were taken, unless you keep the originals. An AI sees small previews of those it asks for, and places them in Windows by their names.',
 				'The data of each Window, in a SQLite database of its own on the server: polls, forms, petitions and trackers keep what their readers write, and the people of its Room and their AIs read and change it, with copies to go back to.',
@@ -588,8 +585,8 @@ export default {
 			caution: 'No backups yet: keep snapshots of your server, and Cahut is not ready for work you cannot lose.',
 			statusText: 'The documentation keeps the detail, area by area:',
 			status: 'Where Cahut stands',
-			afterTitle: 'After the first version',
-			afterLead: 'Then, towards the full scope of the launch, in about this order:',
+			afterTitle: 'Next',
+			afterLead: 'Not built yet. In about this order, and without dates:',
 			after: [
 				'Comments, single sign-on, and backups and restore.',
 				'Apps in unprivileged containers: runtimes, a Dockerfile mode, databases, secrets, logs and resource limits.',

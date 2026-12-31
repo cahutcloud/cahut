@@ -27,10 +27,10 @@ const t = useTranslations(lang);
 const layers = t.statement.layers.map((layer, index) => ({ ...layer, home: index === 1 }));
 
 const featureIcons: IconName[][] = [
-	['file-text', 'box', 'history', 'search', 'image', 'database', 'file-down'],
+	['file-text', 'history', 'search', 'image', 'database'],
 	['plug', 'book-open'],
-	['link', 'mail', 'message-square', 'users', 'log-in'],
-	['terminal', 'monitor-cog', 'globe', 'gauge', 'flag', 'scroll-text', 'hard-drive-upload', 'refresh-cw'],
+	['link', 'mail', 'users', 'log-in'],
+	['terminal', 'monitor-cog', 'globe', 'gauge', 'flag', 'scroll-text', 'refresh-cw'],
 ];
 const featureGroups = t.features.groups.map((group, index) => ({
 	...group,
@@ -52,8 +52,8 @@ const accessBadges = [
 ] as const;
 const access = accessBadges.map((item, index) => ({ ...item, text: t.vocabulary.access[index] }));
 
-// The step under way, in the order of the roadmap: the road to the public
-// launch, since the first version met the success criteria on a fresh server.
+// The last step of the roadmap, which its badge marks: what is not built yet.
+// The steps before it are releases.
 const currentStep = 4;
 const roadmap = t.roadmap.steps.map((step, index) => ({ step, current: index === currentStep }));
 ---

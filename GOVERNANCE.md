@@ -8,7 +8,7 @@ Cahut is a personal open source project by Olivier Durand, independent of any co
 2. **A no is temporary, a yes is forever.** A feature taken in is maintained for years. A feature declined can come back with better arguments.
 3. **Open to read, bounded to contribute.** Everything can be read, run, tested and reported. Fixes come in directly, features are discussed first, and some things will not be done. [CONTRIBUTING.md](CONTRIBUTING.md) says which.
 4. **Time is the scarce resource, and we say so.** One fixed slot a week, an answer within a week, no promise beyond that. [SUPPORT.md](SUPPORT.md) says what to expect.
-5. **Honest about the state of the software.** The version number, the status page of the documentation and the release notes say what works, what breaks and what changes. Cahut is 0.x: anything may change before 1.0.
+5. **Honest about the state of the software.** The version number, the status page of the documentation and the release notes say what works, what breaks and what changes.
 6. **The license does not change, and there is no closed edition.** Cahut is under the AGPL-3.0 ([ADR 15](docs/adr/0015-license.md)). The same code serves everyone, self-hosted or hosted by someone else. There is no contributor license agreement: contributors keep their copyright, so nobody, the author included, can relicense Cahut once outside contributions are in.
 7. **The name is protected, the code is free.** "Cahut" and its logo identify this project ([TRADEMARK.md](TRADEMARK.md)). A fork takes another name.
 8. **Security comes first.** A vulnerability report interrupts everything else ([SECURITY.md](SECURITY.md)).
