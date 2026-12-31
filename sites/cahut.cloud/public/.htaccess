@@ -1,0 +1,4 @@
+# Apache answers a missing address with the 404 page of the site, which Astro
+# builds as /404.html, and keeps the status 404. Without this line, the visitor
+# gets the error page of the web server.
+ErrorDocument 404 /404.html
