@@ -69,6 +69,8 @@ The integration also serves the favicons and the web manifest of `docs/charte-gr
 
 The [Sites workflow](../.github/workflows/sites.yml) builds both sites for every pull request that touches them or the brand. On `main`, it uploads them to the web server with rsync over SSH, into the document root of each domain, and deletes the files that are no longer built. It never deletes a hidden file or folder, such as `.well-known/` or the PHP settings that Plesk keeps there. To upload `main` again without a change, run the workflow from the Actions tab.
 
+Each site carries an `.htaccess` file in its `public/` folder: it tells Apache to answer a missing address with the `404.html` of the site. A web server that does not read `.htaccess` files needs the same rule in its own settings, such as `error_page 404 /404.html;` for nginx. Like every hidden file, it stays on the server once the sites no longer build it: remove it there too.
+
 The upload stays off until the repository's variables name the server. To turn it on, on the server:
 
 1. Serve `cahut.cloud` and `docs.cahut.cloud` as static sites over HTTPS, and redirect `www.cahut.cloud` to `cahut.cloud`.
