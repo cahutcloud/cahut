@@ -1,0 +1,42 @@
+# Cahut
+
+> Cahut is a self-hosted, open source home to publish and share what AIs make: documents, slide decks, dashboards and small apps, as pages at your address on your own server. Claude, ChatGPT, Mistral Vibe and other MCP clients publish to it over MCP, and you share a link instead of sending a file.
+
+Cahut hosts the work, it does not create it. The AIs stay outside: they connect to the MCP server of a Cahut over HTTP, with OAuth or a personal token, and act through typed operations, never through a shell. No AI model runs on the server.
+
+- A page is a Window: HTML and its files, at its own address, such as `cahut.example.com/marketing/q3-review`, in a Room, the space of a person or a team. Its scripts run in the browser of its reader, in a sandbox, and no code of a Window runs on the server.
+- You choose who opens each Window: its author alone, its Room (the default), everyone signed in to its Cahut, anyone with its Key (a password), or the public. A share link opens it without an account, until the link ends.
+- A Window keeps its previous version, and can keep what its readers write, such as the answers to a poll or a form, in a SQLite database of its own.
+- Knock first: the AI does on its own what can be undone. What cannot, such as making a Window public, waits for a person to approve it in the console. Every call of an AI goes to the Logbook.
+- Cahut is free software under the AGPL-3.0, and its first release came out on 21 October 2026. It does not run apps on the server, take comments, export to PDF or PowerPoint, sign people in through single sign-on, or make backups.
+
+## Start
+
+- [My Cahut](https://docs.cahut.cloud/start/my-cahut/): A Cahut at my.cahut.cloud that you sign up to, without a server, free during the discovery phase and with limited seats. Tetra7 offers it in support of the project, which stays a personal project of Olivier Durand. Claude finds it in its directory of connectors; other AI clients connect with its address.
+- [Sign up for My Cahut](https://account.cahut.cloud/en/signup): With an e-mail address and a handle, without a credit card.
+- [Install on a server](https://docs.cahut.cloud/install/server/): One command on a fresh Ubuntu or AlmaLinux server, which checks the signature of the release, sets up the service and its updates, and ends with the link to the first start.
+- [Connect an AI client](https://docs.cahut.cloud/connect/ai-clients/): Give an AI client the address of your Cahut, sign in, and choose the Rooms it reaches and whether it may publish. For claude.ai, Claude Desktop, Mistral Vibe, ChatGPT, Gemini and other MCP clients with OAuth.
+- [Examples](https://demo.cahut.cloud/examples/): Windows that AIs made and published, each with the prompt that made it.
+
+## Documentation
+
+- [Every page of the documentation](https://docs.cahut.cloud/llms.txt): The llms.txt of docs.cahut.cloud, which lists each page and what it covers.
+- [How Cahut works](https://docs.cahut.cloud/start/how-it-works/): AIs connect to your Cahut over MCP, publish Windows through bounded operations, and every call goes to the Logbook.
+- [What Cahut can and cannot do](https://docs.cahut.cloud/start/can-and-cannot/): What a Window holds and does, the sandbox it runs in, its sizes, and the limits of a Cahut. To read before you try.
+- [Where Cahut stands](https://docs.cahut.cloud/start/status/): What works in Cahut today, and what comes later.
+- [MCP tools](https://docs.cahut.cloud/reference/mcp-tools/): The tools that a Cahut offers to AIs over MCP, with their arguments, results and JSON Schemas.
+- [Operations](https://docs.cahut.cloud/reference/operations/): The operations of a Cahut and of its server: the only way to act on them.
+
+## Security
+
+- [Knock first and the Logbook](https://docs.cahut.cloud/concepts/knock-first-and-logbook/): AIs act through bounded operations, ask before anything they cannot undo, and every call goes to the Logbook.
+- [Security policy](https://cahut.cloud/project/security/): How to report a vulnerability, privately, and what to expect.
+- [Security review of the first version](https://github.com/cahutcloud/cahut/blob/main/docs/revue-securite-v0.md): In French. Its method, what was found sound, each finding and what was done about it.
+
+## Project
+
+- [Source code](https://github.com/cahutcloud/cahut): The repository on GitHub, with the README, the releases and the architecture decision records.
+- [Governance](https://cahut.cloud/project/): How the project is run. Cahut is a personal project by Olivier Durand, independent of any company and of any AI vendor.
+- [Roadmap](https://cahut.cloud/project/roadmap/): The batches of Cahut, what works today, and what comes next.
+- [Support](https://cahut.cloud/project/support/): Where to ask for help.
+- [The website in French](https://cahut.cloud/fr/): The home page, the project pages and the legal pages, in French.

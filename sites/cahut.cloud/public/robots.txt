@@ -1,0 +1,6 @@
+# Every robot may read every page of cahut.cloud, search engines and AIs
+# alike. The sitemap lists the pages, in English and in French.
+User-agent: *
+Allow: /
+
+Sitemap: https://cahut.cloud/sitemap-index.xml

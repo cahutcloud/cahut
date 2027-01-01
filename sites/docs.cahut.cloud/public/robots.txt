@@ -1,0 +1,6 @@
+# Every robot may read every page of docs.cahut.cloud, search engines and AIs
+# alike. The sitemap lists the pages.
+User-agent: *
+Allow: /
+
+Sitemap: https://docs.cahut.cloud/sitemap-index.xml
