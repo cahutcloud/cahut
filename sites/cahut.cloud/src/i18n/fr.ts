@@ -569,7 +569,7 @@ const fr: Dictionary = {
 					text: "Chaque Room garde les photos, les vidéos et les PDF que ses personnes envoient, depuis la console ou par le lien que donne une IA. Cahut efface le lieu où les photos et les vidéos ont été prises, et les IA placent les fichiers dans des Windows par leurs noms. Mettre à jour une Window ne demande que ce qui change.",
 				},
 			],
-			milestones: 'Les jalons sur GitHub',
+			releases: 'Les versions sur GitHub',
 			todayTitle: "Ce qui marche aujourd'hui",
 			todayLead: 'Les lots 0 à 13 sont faits. Dans une Cahut, avec la version 1.6, sortie le 22 décembre 2026 :',
 			today: [
