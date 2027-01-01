@@ -162,6 +162,82 @@ func TestFailedChangeIsRolledBackAndLogged(t *testing.T) {
 	}
 }
 
+// TestFailureIsLoggedOnceTheCallerLeft has the caller leave while the call
+// prepares, as a phone that loses its network does at the end of an upload,
+// or while it runs: the Logbook says that it failed.
+func TestFailureIsLoggedOnceTheCallerLeft(t *testing.T) {
+	for _, during := range []string{"Prepare", "Run"} {
+		t.Run(during, func(t *testing.T) {
+			r, db := testRegistry(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			leave := func(ctx context.Context, c *Call, step string) error {
+				c.Log("Team", "")
+				if step == during {
+					cancel()
+				}
+				return ctx.Err()
+			}
+			op := &Op[roomIn, roomOut]{
+				Name:    "create_room",
+				Prepare: func(ctx context.Context, c *Call, _ roomIn) error { return leave(ctx, c, "Prepare") },
+				Run:     func(ctx context.Context, c *Call, _ roomIn) (roomOut, error) { return roomOut{}, leave(ctx, c, "Run") },
+			}
+			Register(r, op)
+			_, err := Do(ctx, r, op, admin, roomIn{Name: "Team"})
+			if !errors.Is(err, context.Canceled) || err.Error() != context.Canceled.Error() {
+				t.Errorf("err = %v, want that of the call alone", err)
+			}
+			got := entries(t, db)
+			if len(got) != 1 || got[0].Outcome != logbook.Failed || got[0].Error != "context canceled" || got[0].Target != "Team" {
+				t.Errorf("entries = %+v", got)
+			}
+		})
+	}
+}
+
+// TestReadIsLoggedOnceTheCallerLeft has an AI leave once it has read, while
+// its call waits for another to write its entry: the Logbook has it.
+func TestReadIsLoggedOnceTheCallerLeft(t *testing.T) {
+	r, db := testRegistry(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	op := &Op[roomIn, roomOut]{
+		Name:     "get_room",
+		ReadOnly: true,
+		Run: func(_ context.Context, c *Call, _ roomIn) (roomOut, error) {
+			c.Log("Team", "")
+			return roomOut{}, nil
+		},
+	}
+	Register(r, op)
+	other, err := db.Write.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	done := make(chan error, 1)
+	go func() {
+		_, err := Do(ctx, r, op, Actor{Kind: AI, Via: "mcp", UserID: 1, Handle: "olivier", TokenID: 1, Client: "Claude"}, roomIn{Name: "Team"})
+		done <- err
+	}()
+	for deadline := time.Now().Add(10 * time.Second); db.Write.Stats().WaitCount == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the call does not wait to write its entry")
+		}
+	}
+	cancel()
+	if err := other.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("err = %v", err)
+	}
+	if got := entries(t, db); len(got) != 1 || got[0].Outcome != logbook.OK || got[0].Target != "Team" {
+		t.Errorf("entries = %+v", got)
+	}
+}
+
 // TestOnFailureRunsBeforeAnotherCallBegins has a second call wait for the
 // write connection while a first one ends without a change. The files that
 // the first one wrote bear a name that the second one may take in its turn:

@@ -559,3 +559,29 @@ func TestForgetUploadsOfEveryCahut(t *testing.T) {
 		}
 	}
 }
+
+// The service erases, in every Cahut, the folders of Windows that a crash
+// left without a row, a day after they were written.
+func TestSweepWindowsOfEveryCahut(t *testing.T) {
+	f := setup(t)
+	now := time.Now()
+	left := map[string]string{}
+	for _, domain := range []string{"localhost", "beta.localhost"} {
+		left[domain] = f.open(t, domain).Windows.Dir(1, 1)
+		if err := os.MkdirAll(left[domain], 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.web.SweepWindows(context.Background(), now.Add(23*time.Hour))
+	for domain, p := range left {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("a folder of 23 hours in %s: %v", domain, err)
+		}
+	}
+	f.web.SweepWindows(context.Background(), now.Add(25*time.Hour))
+	for domain, p := range left {
+		if _, err := os.Stat(p); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("a folder of 25 hours in %s is still there: %v", domain, err)
+		}
+	}
+}

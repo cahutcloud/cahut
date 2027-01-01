@@ -46,10 +46,11 @@ func versions(w Window) string {
 }
 
 // remove deletes the files of the Window id, every version, and its
-// database with its copies, once its worker has stopped.
+// database with its copies, once its worker has stopped. What it cannot
+// delete serves nothing, and Sweep tries again.
 func (s *Service) remove(id int64) {
 	s.data.Stop(s.dataDir(id))
-	_ = os.RemoveAll(filepath.Join(s.dir, strconv.FormatInt(id, 10))) // a leftover directory serves nothing
+	_ = os.RemoveAll(filepath.Join(s.dir, strconv.FormatInt(id, 10)))
 }
 
 // DeleteRoomInput is the input of delete_room.

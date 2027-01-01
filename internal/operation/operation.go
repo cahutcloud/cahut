@@ -669,7 +669,8 @@ func (r *Registry) run(ctx context.Context, info Info, actor Actor, prepare, fn 
 		return r.knock(ctx, info, c)
 	}
 	if logged && info.ReadOnly {
-		if err := logbook.Write(ctx, r.db.Write, r.entry(info, c, nil)); err != nil {
+		// The AI has read, even when it left before the entry is written.
+		if err := logbook.Write(context.WithoutCancel(ctx), r.db.Write, r.entry(info, c, nil)); err != nil {
 			return err
 		}
 	}
@@ -719,12 +720,13 @@ func (r *Registry) transact(ctx context.Context, db *sql.DB, info Info, c *Call,
 }
 
 // fail logs a refused or failed call, outside any transaction of the call,
-// and returns err.
+// and returns err. It writes the entry even when the caller left, which may
+// be why the call failed.
 func (r *Registry) fail(ctx context.Context, info Info, c *Call, logged bool, err error) error {
 	if !logged || info.Secret != "" && c.Actor.Kind == Visitor && c.as == "" {
 		return err
 	}
-	if lerr := logbook.Write(ctx, r.db.Write, r.entry(info, c, err)); lerr != nil {
+	if lerr := logbook.Write(context.WithoutCancel(ctx), r.db.Write, r.entry(info, c, err)); lerr != nil {
 		return errors.Join(err, lerr)
 	}
 	return err
