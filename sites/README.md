@@ -51,6 +51,16 @@ The French pages, under `/fr/project/`, are translations kept in [`cahut.cloud/s
 
 The legal notice, at `/legal/`, and the privacy policy, at `/privacy/`, cover both sites. They are Markdown files of the site, in [`cahut.cloud/src/legal/en/`](cahut.cloud/src/legal/en/), with their translations of the same name in [`cahut.cloud/src/legal/fr/`](cahut.cloud/src/legal/fr/), served under `/fr/`. The frontmatter of each file gives its title, its description and the date of its last change, to move when the text changes. The footer of both sites links to them. They state what the web server keeps and for how long: a change to its logs or to its statistics changes them too.
 
+## For search engines and AIs
+
+Each site tells robots where its pages are, and tells AIs what Cahut is:
+
+- `robots.txt`, in the `public/` folder of each site, lets every robot read every page and names the sitemap.
+- The sitemap, at `/sitemap-index.xml`, is written at each build by [`@astrojs/sitemap`](https://docs.astro.build/en/guides/integrations-guide/sitemap/), which cahut.cloud adds in its `astro.config.mjs` and which Starlight brings to the docs. It lists every page but the 404. On cahut.cloud, a page that exists in both languages lists both, and English as the default, as its `<head>` does.
+- `llms.txt`, in the format of [llmstxt.org](https://llmstxt.org), says what Cahut is and where to read more. The one of cahut.cloud is written by hand, in [`cahut.cloud/public/llms.txt`](cahut.cloud/public/llms.txt): its sentences follow the [README](../README.md), so change them together. The one of the docs is written at each build by [`docs.cahut.cloud/src/pages/llms.txt.ts`](docs.cahut.cloud/src/pages/llms.txt.ts), from the sidebar, in [`docs.cahut.cloud/src/sidebar.ts`](docs.cahut.cloud/src/sidebar.ts), and from the title and the description of each page. Every page names the file of its site in a `<link rel="describedby">`.
+
+Both `llms.txt` files stay in ASCII, because the web server sends a `.txt` file without a charset: the build of the docs fails on any other character in the title or the description of a page.
+
 ## The brand
 
 The brand has one source: [`docs/charte-graphique`](../docs/charte-graphique/README.md). The sites never copy its files: they import them through the `@charte` alias, which the `@cahut/brand` integration maps to that folder.
