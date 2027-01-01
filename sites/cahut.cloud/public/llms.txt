@@ -1,18 +1,18 @@
 # Cahut
 
-> Cahut is a self-hosted, open source home to publish and share what AIs make: documents, slide decks, dashboards and small apps, as pages at your address on your own server. Claude, ChatGPT, Mistral Vibe and any other MCP client publish to it over MCP, and you share a link instead of sending a file.
+> Cahut is a self-hosted, open source home to publish and share what AIs make: documents, slide decks, dashboards and small apps, as pages at your address on your own server. Claude, ChatGPT, Mistral Vibe and other MCP clients publish to it over MCP, and you share a link instead of sending a file.
 
-Cahut hosts the work, it does not create it. The AIs stay outside: they connect over MCP, with OAuth or a personal token, and act through typed operations, never through a shell. No AI model runs on the server.
+Cahut hosts the work, it does not create it. The AIs stay outside: they connect to the MCP server of a Cahut over HTTP, with OAuth or a personal token, and act through typed operations, never through a shell. No AI model runs on the server.
 
-- A page is a Window: HTML and its files, at its own address in a Room, the space of a person or a team, such as `cahut.example.com/marketing/q3-review`. It runs in a sandbox, and none of its code runs on the server.
-- You choose who opens each Window: its Room only, everyone in its Cahut, anyone with its Key (a password), or the public. A share link opens it without an account, until the link ends.
+- A page is a Window: HTML and its files, at its own address, such as `cahut.example.com/marketing/q3-review`, in a Room, the space of a person or a team. Its scripts run in the browser of its reader, in a sandbox, and no code of a Window runs on the server.
+- You choose who opens each Window: its author alone, its Room (the default), everyone signed in to its Cahut, anyone with its Key (a password), or the public. A share link opens it without an account, until the link ends.
 - A Window keeps its previous version, and can keep what its readers write, such as the answers to a poll or a form, in a SQLite database of its own.
-- Knock first: the AI does on its own what can be undone. What cannot, such as making a Window public, waits for a person to approve it in the console. Every action goes to the Logbook.
-- Cahut is free software under the AGPL-3.0, and its first release came out on 21 October 2026. It does not take comments, export to PDF or PowerPoint, sign people in through single sign-on, or make backups.
+- Knock first: the AI does on its own what can be undone. What cannot, such as making a Window public, waits for a person to approve it in the console. Every call of an AI goes to the Logbook.
+- Cahut is free software under the AGPL-3.0, and its first release came out on 21 October 2026. It does not run apps on the server, take comments, export to PDF or PowerPoint, sign people in through single sign-on, or make backups.
 
 ## Start
 
-- [My Cahut](https://docs.cahut.cloud/start/my-cahut/): A Cahut at my.cahut.cloud that you sign up to, without a server, free during the discovery phase and with limited seats. Claude finds it in its directory of connectors; other AI clients connect with its address.
+- [My Cahut](https://docs.cahut.cloud/start/my-cahut/): A Cahut at my.cahut.cloud that you sign up to, without a server, free during the discovery phase and with limited seats. Tetra7 offers it in support of the project, which stays a personal project of Olivier Durand. Claude finds it in its directory of connectors; other AI clients connect with its address.
 - [Sign up for My Cahut](https://account.cahut.cloud/en/signup): With an e-mail address and a handle, without a credit card.
 - [Install on a server](https://docs.cahut.cloud/install/server/): One command on a fresh Ubuntu or AlmaLinux server, which checks the signature of the release, sets up the service and its updates, and ends with the link to the first start.
 - [Connect an AI client](https://docs.cahut.cloud/connect/ai-clients/): Give an AI client the address of your Cahut, sign in, and choose the Rooms it reaches and whether it may publish. For claude.ai, Claude Desktop, Mistral Vibe, ChatGPT, Gemini and other MCP clients with OAuth.

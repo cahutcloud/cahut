@@ -18,7 +18,7 @@ type Page = CollectionEntry<'docs'>;
 const about = [
 	'# Cahut documentation',
 	'',
-	'> Cahut is a self-hosted, open source home to publish and share what AIs make: documents, slide decks, dashboards and small apps, as pages at your address on your own server. Claude, ChatGPT, Mistral Vibe and any other MCP client publish to it over MCP, and you share a link instead of sending a file.',
+	'> Cahut is a self-hosted, open source home to publish and share what AIs make: documents, slide decks, dashboards and small apps, as pages at your address on your own server. Claude, ChatGPT, Mistral Vibe and other MCP clients publish to it over MCP, and you share a link instead of sending a file.',
 	'',
 	'These pages say how to install Cahut on a server, connect an AI client, publish and share Windows, and administer a Cahut, and give the reference of its MCP tools, its operations, its command line and its HTTP API. They describe what works in the latest release, and say so when something comes later.',
 	'',
@@ -26,10 +26,10 @@ const about = [
 	'',
 	'- Cahut: an instance on your server, at its own domain. One server can hold several.',
 	'- Room: a personal or team space, with its members, at `<domain>/<room>`.',
-	'- Window: a living page, such as a document, a deck, a dashboard or an app, at `<domain>/<room>/<window>`.',
+	'- Window: a living page, such as a document, a deck, a dashboard or an app, at `<domain>/<room>/<window>`. Today it is HTML and its files: its scripts run in the browser of its reader, and no code of a Window runs on the server.',
 	'- Key: the password that opens a protected Window.',
 	'- Knock first: the rule that an AI asks before any action it cannot undo, and a person approves or declines it in the console.',
-	'- Logbook: the record of every action.',
+	'- Logbook: the record of every call of an AI and of every change that a person makes, with who acted, on whose behalf, what they did and with what result.',
 ];
 
 // After the pages: what lives outside the docs.
