@@ -560,7 +560,7 @@ export default {
 					text: 'Each Room keeps the photos, videos and PDFs that its people send, from the console or at the link that an AI gives. Cahut erases where photos and videos were taken, and AIs place the files in Windows by their names. An update of a Window gives only what changes.',
 				},
 			],
-			milestones: 'The milestones on GitHub',
+			releases: 'The releases on GitHub',
 			todayTitle: 'What works today',
 			todayLead: 'Batches 0 to 13 are done. In a Cahut, with version 1.6, released on 22 December 2026:',
 			today: [
